@@ -1,0 +1,112 @@
+import KutitCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct LibraryView: View {
+    private enum Picking { case files, folder }
+    private enum Section: String, CaseIterable {
+        case albums = "Album", artists = "Nghệ sĩ", tracks = "Bài hát", genres = "Thể loại"
+    }
+
+    @Bindable var model: AppModel
+    @State private var picking = Picking.files
+    @State private var importing = false
+    @State private var showingFolders = false
+    @State private var section = Section.albums
+    @State private var query = ""
+
+    var body: some View {
+        VStack(spacing: 0) {
+            browser
+            // Outside the navigation stack, so the player stays on every screen.
+            if let status = model.scanStatus {
+                Text(status).font(.caption).foregroundStyle(Theme.secondary).padding(8)
+                    .frame(maxWidth: .infinity).background(Theme.surface)
+            }
+            if model.playback.track != nil { PlayerBar(model: model) }
+        }
+        .background(Theme.background)
+    }
+
+    private var browser: some View {
+        NavigationStack {
+            content
+            .overlay {
+                if model.library.tracks.isEmpty && model.scanStatus == nil { empty }
+            }
+            .searchable(text: $query, prompt: "Tìm bài, nghệ sĩ, album")
+            .navigationDestination(for: Destination.self) { DestinationView(model: model, destination: $0) }
+            .navigationTitle("KutitPlay")
+            .toolbar {
+                NavigationLink(value: Destination.playlists) {
+                    Label("Playlist", systemImage: "music.note.list")
+                }
+                Menu("Thêm", systemImage: "plus") {
+                    Button("Thêm thư mục", systemImage: "folder.badge.plus") { pick(.folder) }
+                    Button("Nhập file", systemImage: "square.and.arrow.down") { pick(.files) }
+                    Button("Quản lý thư mục", systemImage: "folder") { showingFolders = true }
+                    Button("Quét lại", systemImage: "arrow.clockwise") { Task { await model.rescan() } }
+                    Button("Tạo file thử", systemImage: "waveform") { model.makeTestTones() }
+                }
+            }
+            .refreshable { await model.rescan() }
+            // One importer: SwiftUI does not reliably present two on the same view.
+            .fileImporter(isPresented: $importing,
+                          allowedContentTypes: picking == .folder ? [.folder] : [.audio],
+                          allowsMultipleSelection: picking == .files) { result in
+                guard case .success(let urls) = result else { return }
+                if picking == .files { model.importFiles(urls) }
+                else if let folder = urls.first { model.addFolder(folder) }
+            }
+            .sheet(isPresented: $showingFolders) { FoldersView(model: model) }
+            .alert("Thông báo", isPresented: Binding(get: { model.message != nil },
+                                                    set: { if !$0 { model.message = nil } })) {
+            } message: {
+                Text(model.message ?? "")
+            }
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        if !query.isEmpty {
+            let found = model.library.search(query)
+            TrackList(model: model, tracks: found)
+                .overlay { if found.isEmpty { ContentUnavailableView.search(text: query) } }
+        } else {
+            VStack(spacing: 0) {
+                Picker("Xem theo", selection: $section) {
+                    ForEach(Section.allCases, id: \.self) { Text($0.rawValue) }
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal)
+                .padding(.bottom, 8)
+                switch section {
+                case .albums: AlbumGrid(model: model)
+                case .artists:
+                    GroupList(groups: model.library.artists, unknown: "Không rõ nghệ sĩ") { .artist($0) }
+                case .tracks: TrackList(model: model, tracks: model.library.tracks)
+                case .genres:
+                    GroupList(groups: model.library.genres, unknown: "Không rõ thể loại") { .genre($0) }
+                }
+            }
+            .background(Theme.background)
+        }
+    }
+
+    private var empty: some View {
+        ContentUnavailableView {
+            Label("Chưa có nhạc", systemImage: "music.note")
+        } description: {
+            Text("Thêm thư mục nhạc, hoặc nhập file WAV, AIFF, ALAC, FLAC, MP3, AAC.")
+        } actions: {
+            Button("Thêm thư mục") { pick(.folder) }
+            Button("Nhập file") { pick(.files) }
+            Button("Tạo file thử (nhỏ tiếng)") { model.makeTestTones() }
+        }
+    }
+
+    private func pick(_ kind: Picking) {
+        picking = kind
+        importing = true
+    }
+}

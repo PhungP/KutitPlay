@@ -6,8 +6,8 @@ Khả năng / Tác động: C = cao, V = vừa, T = thấp.
 |---|---|---|---|---|---|
 | R1 | iOS không đưa DAC lên quá 48 kHz | V | C | Spike S1 trước mọi việc Hi-End; nếu đúng, đổi định vị iOS | Unverified |
 | R2 | Không có Exclusive USB trên iPhone | — | C | Không quảng cáo; khuyên bật Focus | Not Supported |
-| R3 | Chưa có công cụ đo bit (PO100 chỉ báo nhóm rate, SU-1 không báo) | C | V | S1 dùng PO100 PRO; Verified cần thêm bộ ghi S/PDIF hoặc analyzer | Confirmed (manual) |
-| R4 | Chưa có Xcode trên máy build; ổ đĩa còn khoảng 50 GB | C | C | Cài Xcode 26.x chạy được trên macOS 15; thử trên iPhone 14 Plus | Confirmed |
+| R3 | Chưa có công cụ đo bit (PO100 chỉ báo nhóm rate, SU-1 không báo) | C | V | S1 dùng PO100; Verified cần thêm bộ ghi S/PDIF hoặc analyzer | Confirmed (manual) |
+| R4 | Xcode 26.3 đã có (đang nằm trong Downloads, chưa chạy lần đầu); ổ đĩa còn khoảng 45 GB | C | C | Cài Xcode 26.x chạy được trên macOS 15; thử trên iPhone 14 Plus | Confirmed |
 | R5 | Hỏng thiết bị do âm lượng | T | C | Yêu cầu an toàn âm lượng | Đã có sự cố ở dự án cũ |
 | R6 | Âm hệ thống trộn vào, app không biết | C | V | Ghi rõ giới hạn; Focus | Likely |
 | R7 | Cập nhật iOS đổi hành vi USB | V | C | Đo lúc chạy; hồ sơ verified gắn bản iOS | Likely |

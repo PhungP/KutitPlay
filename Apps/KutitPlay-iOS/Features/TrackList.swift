@@ -1,0 +1,86 @@
+import KutitCore
+import SwiftUI
+
+struct TrackList: View {
+    let model: AppModel
+    let tracks: [Track]
+    /// Inside an album the number replaces the cover.
+    var numbered = false
+    @State private var namingFor: Track?
+    @State private var newName = ""
+
+    var body: some View {
+        List(tracks) { track in
+            Button { model.play(track, in: tracks) } label: {
+                TrackRow(model: model, track: track, numbered: numbered)
+            }
+            .listRowBackground(Theme.surface)
+            .swipeActions(edge: .leading) { favoriteButton(track).tint(Theme.champagne) }
+            .contextMenu {
+                favoriteButton(track)
+                Menu("Thêm vào playlist", systemImage: "text.badge.plus") {
+                    Button("Playlist mới…", systemImage: "plus") {
+                        newName = ""
+                        namingFor = track
+                    }
+                    ForEach(model.playlists) { playlist in
+                        Button(playlist.name) { model.add(track, to: playlist.id) }
+                    }
+                }
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(Theme.background)
+        .alert("Playlist mới", isPresented: Binding(get: { namingFor != nil },
+                                                   set: { if !$0 { namingFor = nil } })) {
+            TextField("Tên", text: $newName)
+            Button("Tạo") { if let namingFor { model.createPlaylist(newName, with: [namingFor]) } }
+            Button("Huỷ", role: .cancel) {}
+        }
+    }
+
+    private func favoriteButton(_ track: Track) -> some View {
+        let liked = model.favoriteRefs.contains(track.ref)
+        return Button(liked ? "Bỏ yêu thích" : "Yêu thích", systemImage: liked ? "heart.slash" : "heart") {
+            model.toggleFavorite(track)
+        }
+    }
+}
+
+struct TrackRow: View {
+    let model: AppModel
+    let track: Track
+    var numbered = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if numbered {
+                Text(track.metadata.trackNumber.map(String.init) ?? "–")
+                    .font(.callout.monospacedDigit()).foregroundStyle(Theme.secondary)
+                    .frame(width: 28, alignment: .trailing)
+            } else {
+                ArtworkView(url: track.artwork.map(model.artwork.url), side: 44)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(track.title)
+                    .foregroundStyle(track.url == model.playback.track?.url ? Theme.champagne : Theme.text)
+                Text(subtitle(track)).font(.caption).foregroundStyle(Theme.secondary)
+            }
+            .lineLimit(1)
+            if model.favoriteRefs.contains(track.ref) {
+                Spacer(minLength: 0)
+                Image(systemName: "heart.fill").font(.caption).foregroundStyle(Theme.champagne)
+                    .accessibilityLabel("Yêu thích")
+            }
+        }
+        .opacity(track.isReadable ? 1 : 0.4)
+    }
+
+    private func subtitle(_ track: Track) -> String {
+        guard track.isReadable else { return "Không đọc được file" }
+        let parts = numbered ? [track.metadata.artist] : [track.metadata.artist, track.metadata.album]
+        let text = parts.compactMap { $0 }.joined(separator: " · ")
+        return text.isEmpty ? track.url.pathExtension.uppercased() : text
+    }
+}

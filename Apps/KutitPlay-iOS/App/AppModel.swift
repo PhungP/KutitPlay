@@ -1,0 +1,350 @@
+import Foundation
+import KutitAudio
+import KutitAudioEngineIOS
+import KutitCore
+import Observation
+
+@MainActor
+@Observable
+final class AppModel {
+    struct Folder: Identifiable {
+        let id: String
+        let name: String
+        let isAvailable: Bool
+    }
+
+    private(set) var library = LibraryIndex()
+    private(set) var folders: [Folder] = []
+    private(set) var playback = PlaybackSnapshot()
+    private(set) var resolver = TrackResolver()
+    private(set) var favorites: [Track] = []
+    private(set) var favoriteRefs: Set<TrackRef> = []
+    private(set) var playlists: [Playlist] = []
+    private(set) var scanStatus: String?
+    var message: String?
+
+    let controller = PlaybackController(engine: RemoteIOEngine())
+    let artwork = ArtworkStore(folder: .applicationSupportDirectory.appending(path: "Artwork"))
+
+    private static let documentsID = "documents"
+    private var documents: URL { .documentsDirectory }
+    private var store: LibraryStore?
+    private var media: SystemMediaControls?
+    /// Resolved folders. Security-scoped access stays open while the app runs, for playback.
+    private var urls: [String: URL] = [:]
+    private var scanning = false
+    private var scanRequested = false
+    /// Nil when user data cannot be read; nothing is then written over it.
+    private var userData: UserDataStore?
+    /// False until the saved queue is back in full, so a partial one never replaces it.
+    private var canSaveQueue = false
+    private var savedQueue: SavedQueue?
+
+    init() {
+        do {
+            let opened = try LibraryStore.open(
+                at: .applicationSupportDirectory.appending(path: "library.sqlite"))
+            store = opened.store
+            if opened.recovered {
+                message = "Thư viện bị hỏng và đã được giữ riêng. Hãy thêm lại các thư mục nhạc."
+            }
+            try opened.store.save(LibraryRoot(id: Self.documentsID, name: "Trong app", bookmark: nil))
+        } catch {
+            message = "Không mở được thư viện: \(error.localizedDescription)"
+        }
+        do {
+            userData = try UserDataStore(at: .applicationSupportDirectory.appending(path: "userdata.sqlite"))
+        } catch {
+            message = "Không đọc được playlist và mục yêu thích. Dữ liệu được giữ nguyên, không ghi đè. "
+                + error.localizedDescription
+        }
+        media = SystemMediaControls(model: self)
+        Task { [weak self, controller] in
+            for await snapshot in await controller.snapshots() {
+                self?.playback = snapshot
+                self?.media?.update(snapshot, position: controller.position)
+                await self?.saveQueue()
+            }
+        }
+        Task {
+            resolveFolders()
+            await reloadTracks()  // show the saved index before looking for changes
+            await restoreQueue()
+            await rescan()
+        }
+        Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(5))
+                if self?.playback.state == .playing { await self?.saveQueue() }
+            }
+        }
+    }
+
+    // MARK: - Queue
+
+    private func restoreQueue() async {
+        guard let userData else { return }
+        do {
+            guard let saved = try userData.savedQueue() else {
+                canSaveQueue = true
+                return
+            }
+            guard let restored = saved.restore(resolver) else { return }
+            await controller.restore(restored.queue, seconds: restored.seconds)
+            if restored.complete { canSaveQueue = true }
+        } catch {
+            canSaveQueue = true  // the unreadable copy has been set aside
+            message = "Không khôi phục được hàng đợi trước đó."
+        }
+    }
+
+    func saveQueue() async {
+        guard canSaveQueue, let userData else { return }
+        let point = await controller.resumePoint
+        guard !point.queue.tracks.isEmpty else { return }
+        var queue = SavedQueue(point.queue, seconds: 0, resolver: resolver)
+        do {
+            if queue == savedQueue {
+                try userData.savePosition(point.seconds)
+            } else {
+                savedQueue = queue
+                queue.seconds = point.seconds
+                try userData.save(queue)
+            }
+        } catch {
+            savedQueue = nil
+            message = "Không lưu được hàng đợi: \(error.localizedDescription)"
+        }
+    }
+
+    /// Every playback command from the UI goes through here.
+    func command(_ action: @escaping @Sendable (PlaybackController) async -> Void) {
+        canSaveQueue = true
+        Task {
+            await action(controller)
+            await saveQueue()
+        }
+    }
+
+    // MARK: - Favourites and playlists
+
+    private func reloadUserData() {
+        guard let userData else { return }
+        do {
+            favorites = try userData.favorites().compactMap(resolver.track)
+            favoriteRefs = Set(favorites.map(\.ref))
+            playlists = try userData.playlists()
+        } catch {
+            message = "Không đọc được playlist: \(error.localizedDescription)"
+        }
+    }
+
+    private func changeUserData(_ change: (UserDataStore) throws -> Void) {
+        guard let userData else {
+            message = "Dữ liệu người dùng đang không đọc được nên không thể thay đổi."
+            return
+        }
+        do { try change(userData) }
+        catch { message = "Không lưu được: \(error.localizedDescription)" }
+        reloadUserData()
+    }
+
+    func toggleFavorite(_ track: Track) {
+        let on = !favoriteRefs.contains(track.ref)
+        changeUserData { try $0.setFavorite(resolver.stored(track), on) }
+    }
+
+    func createPlaylist(_ name: String, with tracks: [Track] = []) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        changeUserData {
+            let id = try $0.createPlaylist(name: name)
+            try $0.append(tracks.map(resolver.stored), to: id)
+        }
+    }
+
+    func add(_ track: Track, to playlist: String) {
+        changeUserData { try $0.append([resolver.stored(track)], to: playlist) }
+    }
+
+    func rename(playlist: String, to name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        changeUserData { try $0.renamePlaylist(playlist, to: name) }
+    }
+
+    func delete(playlist: String) {
+        changeUserData { try $0.deletePlaylist(playlist) }
+    }
+
+    func setEntries(_ entries: [PlaylistEntry], of playlist: String) {
+        changeUserData { try $0.setEntries(entries.map(\.id), of: playlist) }
+    }
+
+    // MARK: - Folders
+
+    private func resolveFolders() {
+        guard let store else { return }
+        do {
+            folders = try store.roots().map { root in
+                if urls[root.id] == nil { urls[root.id] = resolve(root) }
+                return Folder(id: root.id, name: root.name, isAvailable: urls[root.id] != nil)
+            }
+        } catch {
+            message = "Không đọc được danh sách thư mục: \(error.localizedDescription)"
+        }
+    }
+
+    private func resolve(_ root: LibraryRoot) -> URL? {
+        guard let bookmark = root.bookmark else { return documents }
+        var stale = false
+        guard let url = try? URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &stale),
+              url.startAccessingSecurityScopedResource() else { return nil }
+        if stale, let fresh = try? url.bookmarkData() {
+            try? store?.save(LibraryRoot(id: root.id, name: root.name, bookmark: fresh))
+        }
+        return url
+    }
+
+    /// Indexes a folder where it is; nothing is copied.
+    func addFolder(_ url: URL) {
+        guard let store else { return }
+        guard url.startAccessingSecurityScopedResource() else {
+            message = "Không được phép đọc thư mục này."
+            return
+        }
+        let path = url.standardizedFileURL.path
+        let overlaps = (Array(urls.values) + [documents]).contains {
+            let other = $0.standardizedFileURL.path
+            return path == other || path.hasPrefix(other + "/") || other.hasPrefix(path + "/")
+        }
+        guard !overlaps else {
+            url.stopAccessingSecurityScopedResource()
+            message = "Thư mục này trùng với một thư mục đã có."
+            return
+        }
+        do {
+            let root = LibraryRoot(name: url.lastPathComponent, bookmark: try url.bookmarkData())
+            try store.save(root)
+            urls[root.id] = url
+        } catch {
+            url.stopAccessingSecurityScopedResource()
+            message = "Không thêm được thư mục: \(error.localizedDescription)"
+            return
+        }
+        resolveFolders()
+        Task { await rescan() }
+    }
+
+    func removeFolder(_ id: String) {
+        guard id != Self.documentsID, let store else { return }
+        do {
+            try store.remove(rootID: id)
+            urls.removeValue(forKey: id)?.stopAccessingSecurityScopedResource()
+        } catch {
+            message = "Không gỡ được thư mục: \(error.localizedDescription)"
+        }
+        resolveFolders()
+        Task { await reloadTracks() }
+    }
+
+    // MARK: - Library
+
+    func rescan() async {
+        guard let store else { return }
+        // A request during a scan makes the running one go round again.
+        scanRequested = true
+        guard !scanning else { return }
+        scanning = true
+        defer {
+            scanning = false
+            scanStatus = nil
+        }
+        let scanner = LibraryScanner(store: store, artwork: artwork)
+        while scanRequested {
+            scanRequested = false
+            resolveFolders()
+            var failed: [String] = []
+            for folder in folders {
+                guard let url = urls[folder.id] else { failed.append(folder.name); continue }
+                scanStatus = "Đang quét \(folder.name)…"
+                do {
+                    let name = folder.name
+                    _ = try await scanner.scan(rootID: folder.id, folder: url) { [weak self] done, total in
+                        Task { @MainActor in
+                            if self?.scanning == true { self?.scanStatus = "Đang quét \(name): \(done)/\(total)" }
+                        }
+                    }
+                } catch {
+                    // A folder removed while it was being scanned is not a failure.
+                    if urls[folder.id] != nil { failed.append(folder.name) }
+                }
+                await reloadTracks()
+            }
+            if !failed.isEmpty { message = "Không quét được: \(failed.joined(separator: ", "))" }
+        }
+    }
+
+    private func reloadTracks() async {
+        guard let store else { return }
+        let folders = urls
+        let names = Dictionary(uniqueKeysWithValues: self.folders.map { ($0.id, $0.name) })
+        do {
+            (library, resolver) = try await Task.detached {
+                let tracks = try store.tracks(in: folders)
+                return (LibraryIndex(tracks: tracks), TrackResolver(tracks: tracks, folderNames: names))
+            }.value
+            reloadUserData()
+        } catch {
+            message = "Không đọc được thư viện: \(error.localizedDescription)"
+        }
+    }
+
+    /// Copies picked files into Documents. Existing files are never overwritten.
+    func importFiles(_ sources: [URL]) {
+        let documents = documents
+        Task {
+            let failed = await Task.detached { () -> [String] in
+                var failed: [String] = []
+                for source in sources {
+                    let scoped = source.startAccessingSecurityScopedResource()
+                    defer { if scoped { source.stopAccessingSecurityScopedResource() } }
+                    let target = documents.appending(path: source.lastPathComponent)
+                    if FileManager.default.fileExists(atPath: target.path) {
+                        failed.append("\(source.lastPathComponent) (đã có file cùng tên)")
+                        continue
+                    }
+                    do { try FileManager.default.copyItem(at: source, to: target) }
+                    catch { failed.append(source.lastPathComponent) }
+                }
+                return failed
+            }.value
+            if !failed.isEmpty { message = "Không nhập được: \(failed.joined(separator: ", "))" }
+            await rescan()
+        }
+    }
+
+    func makeTestTones() {
+        do {
+            try TestTones.write(to: documents)
+        } catch {
+            message = "Không tạo được file thử: \(error.localizedDescription)"
+        }
+        Task { await rescan() }
+    }
+
+    /// The list the track was chosen from becomes the queue.
+    func play(_ track: Track, in list: [Track]) {
+        if let index = list.firstIndex(of: track) { play(at: index, in: list) }
+    }
+
+    func play(at index: Int, in list: [Track]) {
+        guard list.indices.contains(index), list[index].isReadable else {
+            message = "Không đọc được file này."
+            return
+        }
+        let playable = list.filter(\.isReadable)
+        let start = list[..<index].filter(\.isReadable).count
+        command { await $0.start(playable, at: start) }
+    }
+}

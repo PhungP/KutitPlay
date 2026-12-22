@@ -60,24 +60,35 @@ Theo [manual chính hãng](https://www.smsl-audio.com/upload/portal/download/SU1
 
 | Thiết bị | Ghi chú |
 |---|---|
-| SMSL PO100 (giả định bản **PRO**, cần xác nhận) | Bộ chuyển USB → S/PDIF/I2S, không có DAC analog |
+| SMSL PO100 (**bản thường**, không phải PRO) | Bộ chuyển USB-C → quang/đồng trục, không có DAC analog. Cắm vào iPhone chưa sáng đèn (22/12/2026, cách nối chưa xác nhận) |
 | SMSL SU-1 | DAC, không báo rate |
 | iPhone 14 Plus, iOS 26 | Cổng Lightning: cần adapter Lightning → USB (nên dùng loại "USB 3 Camera Adapter" có cấp nguồn) |
 | MacBook Air M2, macOS 15.8.5 | Máy build |
 | "iPad 4" | Chưa rõ đời. iPad thế hệ 4 (2012) không chạy được iOS 17 |
 
-PO100 PRO theo [manual](https://www.smsl-audio.com/upload/portal/download/PO100PROManual.pdf) (Confirmed): liệt kê iOS; 5 V / 100 mA; USB async, công tắc UAC1/UAC2 (đặt **UAC2**, khởi động lại sau khi đổi); quang/đồng trục tới 192 kHz/24-bit; đèn rate theo màu:
+PO100 bản thường: chưa đọc được manual của hãng. Theo [HiFiGo](https://hifigo.com/blogs/news/s-m-s-l-po100-latest-usb-type-c-digital-audio-interface) (nguồn thứ cấp): 44,1–192 kHz, 16/24-bit, DoP64; đèn xanh dương cho 44,1/48, đỏ cho 88,2–192 và DSD; dùng được với iOS. Nguồn khác ghi màu khác (xanh lá / xanh dương / đỏ), nên **hiệu chuẩn màu trên Mac trước** (Audio MIDI Setup, đổi từng rate, ghi màu). Đèn chỉ trả lời được rate trên 48 kHz có tới hay không, không chứng minh bit-perfect.
 
-| Màu | Rate (kHz) |
-|---|---|
-| Xanh lá | 44,1 / 48 |
-| Xanh dương | 88,2 / 96 |
-| Đỏ | 176,4 / 192 |
-| Cyan | 352,8 / 384 |
-| Vàng | 705,6 / 768 |
-| Trắng | DSD |
+**Đo trên MacBook Air M2, macOS 15.8.5 (22/12/2026, `prototypes/macos-device-probe`)** — Confirmed cho những gì thiết bị **khai báo** qua Core Audio:
 
-Vậy PO100 PRO **trả lời được spike S1** (rate trên 48 kHz có tới thiết bị không). Giới hạn: đèn không phân biệt 44,1 với 48, 88,2 với 96, 176,4 với 192, và không nói gì về bit-perfect. Kết quả với PO100 cũng chỉ là bằng chứng cho PO100; SU-1 có thể được iOS xử lý khác (Likely giống, chưa kiểm chứng).
+- Tên `SMSL USB AUDIO`, USB VID `0x152a`, PID `0x85dd`, firmware 3.84, High Speed.
+- Sample rate: 44,1 / 48 / 88,2 / 96 / 176,4 / 192 / 352,8 / 384 / 705,6 / 768 kHz.
+- Physical format: int 24-bit và 32-bit, 2 kênh, có cả dạng non-mixable.
+
+Danh sách này rộng hơn số của HiFiGo ở trên (192 kHz, 24-bit). Khai báo qua USB không chứng minh cổng quang/đồng trục xuất được các rate cao, cũng không chứng minh bit-perfect.
+
+**Đèn LED (chủ dự án quan sát trên Mac, 22/12/2026):** màu đổi theo sample rate đúng như sách hướng dẫn, nên dùng được làm chỉ báo nhóm rate cho S1. Chủ dự án chưa có Lightning to USB Camera Adapter, nên S1 trên iPhone **đang chờ cáp**.
+
+**Chạy thử app đo trên loa trong (iPhone 14 Plus, iOS 26.2.1, 22/12/2026)** — Confirmed cho route `Speaker`, không nói gì về USB:
+
+- RemoteIO xin 44,1 / 48 / 96 / 192 kHz và AVAudioEngine xin 44,1 / 96 / 192 kHz: session luôn đọc lại 48 kHz, dù `preferredSampleRate` giữ đúng số đã xin.
+- Đầu ra RemoteIO đọc lại 48 kHz, 32-bit, format flags 41 (float, packed, non-interleaved).
+
+**Bài đổi rate trên Mac (`prototypes/macos-rate-switch`, 22/12/2026)**:
+
+- App giành được hog mode, đổi 44,1 / 48 / 88,2 / 96 kHz thành công (đọc lại khớp), rồi trả rate cũ và nhả quyền.
+- 176,4 kHz trở lên bị từ chối (`!dat`). Lần cắm này macOS thấy PO100 ở **Full Speed (12 Mb/s)** và chỉ khai báo tối đa 96 kHz; lần đo trước là High Speed (480 Mb/s), tối đa 768 kHz. Nguyên nhân (cổng, cáp hay tiếp xúc): **chưa xác định**.
+- Cắm lại (cổng như lần đầu): High Speed, và **cả 8 mức 44,1 → 384 kHz đều đổi được**, đọc lại khớp, trong hog mode. Đèn không được theo dõi trong lần chạy này. Chưa đo bằng tín hiệu; 705,6 và 768 kHz chưa thử.
+- Hệ quả cho thiết kế: phải đọc lại danh sách rate mỗi lần thiết bị được cắm, không lưu cố định theo VID/PID.
 
 ## 5. Session, volume, xử lý của hệ thống
 
@@ -98,7 +109,7 @@ Vì iOS không độc quyền thiết bị, âm thông báo trộn vào sẽ ph�
 
 ## 7. Spike bắt buộc (Gate 0)
 
-Công cụ: [OutputProbeApp.swift](../prototypes/ios-output-probe/OutputProbeApp.swift) — **chưa compile, chưa chạy** (máy này không có Xcode).
+Công cụ: [OutputProbeApp.swift](../prototypes/ios-output-probe/OutputProbeApp.swift) — đã chạy trên iPhone 14 Plus với loa trong (22/12/2026), **chưa thử với USB DAC**.
 
 | # | Thử | Ghi lại |
 |---|---|---|
@@ -108,6 +119,6 @@ Công cụ: [OutputProbeApp.swift](../prototypes/ios-output-probe/OutputProbeApp
 | S4 | Volume hệ thống với SU-1 | Hardware hay số |
 | S5 | Nguồn điện từ iPhone | Có cần hub cấp nguồn |
 
-Cách làm S1: iPhone → adapter → PO100 PRO (UAC2); bấm từng rate trong app, ghi màu đèn. Không cần loa hay SU-1.
+Cách làm S1: iPhone → Lightning to USB Camera Adapter → cáp USB-A sang USB-C → PO100; bấm từng rate trong app, ghi màu đèn. Không cần loa hay SU-1.
 
 **Kết quả S1 quyết định sản phẩm:** nếu rate >48 kHz không tới được DAC, KutitPlay iOS chỉ có thể nói "phát file hi-res, đầu ra theo iOS", và mục tiêu Hi-End chuyển trọng tâm sang macOS.

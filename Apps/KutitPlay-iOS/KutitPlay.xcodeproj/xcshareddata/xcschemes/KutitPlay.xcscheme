@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Scheme version="1.7">
+  <BuildAction><BuildActionEntries><BuildActionEntry buildForRunning="YES" buildForArchiving="YES"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="E01" BuildableName="KutitPlay.app" BlueprintName="KutitPlay" ReferencedContainer="container:KutitPlay.xcodeproj"/></BuildActionEntry></BuildActionEntries></BuildAction>
+  <LaunchAction buildConfiguration="Debug"><BuildableProductRunnable><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="E01" BuildableName="KutitPlay.app" BlueprintName="KutitPlay" ReferencedContainer="container:KutitPlay.xcodeproj"/></BuildableProductRunnable></LaunchAction>
+  <ArchiveAction buildConfiguration="Release"/>
+</Scheme>

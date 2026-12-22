@@ -35,6 +35,18 @@
 | M6 | Background, Lock Screen, Control Center, interruption, rút thiết bị | Test tay trên máy thật; rút tai nghe/DAC thì pause |
 | M7 | Gapless, ổn định, pin | Gapless cùng format đo bằng capture tại callback; phát 4 giờ không lỗi |
 
+### Tiến độ 22/12/2026
+
+- **M0:** bốn package, design tokens, workflow test (chưa chạy trên GitHub vì chưa push).
+- **M1:** test so từng mẫu WAV/AIFF/ALAC/FLAC 16 và 24-bit đạt trên macOS và iOS Simulator. App phát được trên Simulator (tự chuyển bài, dừng cuối danh sách). Đã cài lên iPhone 14 Plus; chủ dự án xác nhận trên máy thật (22/12/2026): file thử và file nhạc nhập vào đều phát có tiếng.
+- **M2:** thư viện GRDB, quét tăng dần, bookmark cho thư mục ngoài, metadata (FLAC: parser riêng; MP3/M4A: AVFoundation) và ảnh bìa. Đo trên MacBook Air M2 với 10.000 file WAV nhỏ không tag: quét lần đầu 6,4 s, quét lại 1,0 s, tải danh sách 0,3 s. **Chưa đo** thư viện thật lớn trên iPhone. Tag ID3 của MP3 chưa có test tự động. Tìm kiếm thuộc M3. Chủ dự án thử trên iPhone 14 Plus (22/12/2026): chạy tốt.
+- **M3:** duyệt Album / Nghệ sĩ / Bài hát / Thể loại và tìm kiếm bỏ dấu (kể cả đ → d). Khóa album: tên album + album artist (hoặc nghệ sĩ duy nhất), nếu không có thì theo thư mục; thư mục CD1/Disc 2 được gộp. Hạn chế đã biết: hai album trùng tên, không có album artist, nằm chung một thư mục sẽ bị gộp thành một bản tuyển tập. Chỉ mục 10.000 bài trên MacBook Air M2 (bản release): dựng khoảng 1,0 s ở luồng nền, tìm 0,04 s; chưa đo trên iPhone. Chủ dự án thử M3 trên iPhone 14 Plus: chạy tốt.
+- **M4:** playlist, yêu thích, lưu hàng đợi trong `userdata.sqlite` (tách khỏi chỉ mục thư viện). Không đọc được thì giữ nguyên file, không ghi đè. Vị trí đang nghe lưu mỗi 5 giây. Trên Simulator: tắt cưỡng bức giữa bài rồi mở lại, app khôi phục đúng bài ở trạng thái tạm dừng. Chưa thử kéo sắp xếp, đổi tên, xoá playlist trên giao diện (logic có test). Chủ dự án thử M4 trên iPhone 14 Plus: chạy tốt.
+- **M5:** mini-player, Now Playing (tua, trộn, lặp, yêu thích, thông số đầu ra đọc lại), hàng đợi. Đã thử trên Simulator, kể cả cỡ chữ trợ năng lớn. **Chưa thử bằng VoiceOver**; ảnh bìa lưu tối đa 600 px nên có thể hơi mềm ở màn hình lớn. Chủ dự án thử M5 trên iPhone 14 Plus: chạy tốt.
+- **M6:** thông tin và nút điều khiển cho màn hình khoá, Control Center, tai nghe; bỏ qua lệnh "phát" trong 2 giây sau khi cắm thiết bị đầu ra; sau cuộc gọi không tự phát lại. Trên Simulator: nhạc chạy tiếp khi app ở nền. Chủ dự án thử M6 trên iPhone 14 Plus theo danh sách (khoá máy, tự chuyển bài, Control Center, nút tai nghe, rút tai nghe, cuộc gọi): chạy tốt. Rút USB DAC chưa thử (chưa có cáp).
+- **M7:** phát liền mạch khi hai bài cùng tần số lấy mẫu (`TrackStream`); khác tần số thì dừng và cấu hình lại đầu ra. Test so từng mẫu trên đường ring buffer mà callback đọc (chạy trên Mac, chưa capture trên thiết bị). Simulator phát lặp khoảng 9 phút: còn phát, bộ nhớ không tăng. Chủ dự án thử trên iPhone 14 Plus: báo chạy tốt. **Chưa có số liệu** cho phát 4 giờ và mức pin; MP3/AAC liền mạch chưa xác nhận.
+- Chưa làm trong M1: gapless (M7), Lock Screen (M6), import bằng bookmark và metadata (M2).
+
 ## Ngoài phạm vi Phase 1
 
 Đổi rate thích ứng, verification UI, DSD, SMB client riêng, UPnP, macOS, EQ.

@@ -47,7 +47,7 @@ Thread thời gian thực: không cấp phát, không lock, không actor, không
 ## 4. Dữ liệu
 
 - File nhạc: import vào Documents, hoặc tham chiếu thư mục ngoài qua security-scoped bookmark (xử lý stale/thu hồi).
-- Thư viện: **SwiftData hay SQLite (GRDB)** — đề xuất SQLite qua GRDB cho thư viện lớn và tìm kiếm bỏ dấu (FTS); cần đo ở đầu Phase 1. GRDB là dependency bên thứ ba, đã được duyệt.
+- Thư viện: **SwiftData hay SQLite (GRDB)** — dùng SQLite qua GRDB; tìm kiếm bỏ dấu hiện chạy trong bộ nhớ (`LibraryIndex`), chuyển sang FTS nếu đo trên máy thật thấy chậm. GRDB là dependency bên thứ ba, đã được duyệt.
 - Dữ liệu người dùng: không bao giờ ghi đè bằng rỗng khi đọc lỗi.
 - Target tối thiểu đề xuất: iOS 17 (cần cho `@Observable`).
 

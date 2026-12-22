@@ -1,0 +1,21 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		A01 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutputProbeApp.swift; sourceTree = "<group>"; };
+		A02 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = OutputProbe.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A03 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B01 = {isa = PBXBuildFile; fileRef = A01; };
+		C01 = {isa = PBXGroup; children = (A01, A03, A02); sourceTree = "<group>"; };
+		D01 = {isa = PBXSourcesBuildPhase; files = (B01); };
+		E01 = {isa = PBXNativeTarget; buildConfigurationList = F02; buildPhases = (D01); buildRules = (); dependencies = (); name = OutputProbe; productName = OutputProbe; productReference = A02; productType = "com.apple.product-type.application"; };
+		P01 = {isa = PBXProject; buildConfigurationList = F01; compatibilityVersion = "Xcode 14.0"; mainGroup = C01; targets = (E01); };
+		G01 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SWIFT_VERSION = 5.0; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; };
+		G02 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_NAME = OutputProbe; PRODUCT_BUNDLE_IDENTIFIER = com.kutitplay.outputprobe; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = Info.plist; INFOPLIST_KEY_UILaunchScreen_Generation = YES; TARGETED_DEVICE_FAMILY = "1,2"; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; MARKETING_VERSION = 0.1; }; };
+		F01 = {isa = XCConfigurationList; buildConfigurations = (G01); defaultConfigurationName = Debug; };
+		F02 = {isa = XCConfigurationList; buildConfigurations = (G02); defaultConfigurationName = Debug; };
+	};
+	rootObject = P01;
+}

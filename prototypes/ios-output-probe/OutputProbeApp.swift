@@ -1,6 +1,6 @@
-// iOS output probe (Phase 0). NOT YET COMPILED OR RUN: needs Xcode, a real iPhone/iPad and a USB DAC.
-// Put this single file in a new SwiftUI "App" target (delete the template's App and ContentView),
-// add Background Modes > Audio, then run on the device with the DAC attached.
+// iOS output probe (Phase 0). Builds with Xcode 26.3 (unsigned, 22/12/2026). NOT YET RUN on a device.
+// Open OutputProbe.xcodeproj, pick your Team under Signing & Capabilities, then run on a real
+// iPhone/iPad with the DAC attached.
 //
 // For each rate x backend it requests the rate, plays a quiet 1 kHz tone (-40 dBFS) and logs what
 // the system REPORTS. Ground truth is the rate shown on the DAC itself: type it into your notes.

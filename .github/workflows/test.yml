@@ -1,0 +1,15 @@
+name: Package tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run package tests
+        run: |
+          for package in KutitCore KutitVerification KutitAudio; do
+            swift test --package-path "Packages/$package"
+          done
