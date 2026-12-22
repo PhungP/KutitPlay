@@ -1,0 +1,159 @@
+import KutitCore
+import SwiftUI
+
+struct CloudView: View {
+    @Bindable var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(CloudProvider.allCases) { provider in
+                    Section(provider.name) {
+                        if model.cloud.signedIn.contains(provider) {
+                            if provider == .googleDrive {
+                                folderLink(provider, "root", "Drive của tôi")
+                                folderLink(provider, CloudAPI.sharedWithMeID, "Được chia sẻ với tôi")
+                            } else {
+                                NavigationLink("Duyệt \(provider.name)") {
+                                    CloudFolderView(model: model, provider: provider, folder: nil)
+                                }
+                            }
+                            Button("Đăng xuất", role: .destructive) { model.cloud.signOut(provider) }
+                        } else {
+                            Button("Đăng nhập") { model.signIn(provider) }
+                        }
+                        NavigationLink("Thiết lập API") { CloudSetupView(model: model, provider: provider) }
+                    }
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Theme.background)
+            .navigationTitle("Đám mây")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Xong") { dismiss() } }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if model.playback.track != nil { PlayerBar(model: model) }
+        }
+        .alert("Thông báo", isPresented: Binding(get: { model.message != nil },
+                                                set: { if !$0 { model.message = nil } })) {
+        } message: {
+            Text(model.message ?? "")
+        }
+    }
+
+    private func folderLink(_ provider: CloudProvider, _ id: String, _ name: String) -> some View {
+        NavigationLink(name) {
+            CloudFolderView(model: model, provider: provider,
+                            folder: CloudItem(id: id, name: name, isFolder: true))
+        }
+    }
+}
+
+private struct CloudSetupView: View {
+    let model: AppModel
+    let provider: CloudProvider
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft = CloudCredentials()
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("Client ID", text: $draft.clientID)
+                SecureField("Khoá bí mật (nếu có)", text: $draft.clientSecret)
+                if provider == .googleDrive { SecureField("API key (cho link công khai)", text: $draft.apiKey) }
+            } footer: {
+                Text(help)
+            }
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+        }
+        .navigationTitle("API \(provider.name)")
+        .toolbar {
+            Button("Lưu") {
+                if model.saveCloud(draft, for: provider) { dismiss() }
+            }
+        }
+        .onAppear { draft = model.cloud.credentials[provider] ?? CloudCredentials() }
+    }
+
+    private var help: String {
+        provider == .googleDrive
+            ? "Google Cloud Console: bật Google Drive API. Đăng nhập: tạo OAuth client loại iOS với bundle ID "
+                + "com.kutitplay.app (loại này không có khoá bí mật). Link thư mục công khai: chỉ cần API key. "
+                + "Thông tin được lưu trong Keychain trên máy này."
+            : "Microsoft Entra: đăng ký app, thêm nền tảng Mobile and desktop với redirect URI "
+                + "kutitplay://auth, quyền Files.Read. App di động không dùng khoá bí mật. "
+                + "Thông tin được lưu trong Keychain trên máy này."
+    }
+}
+
+struct CloudFolderView: View {
+    let model: AppModel
+    let provider: CloudProvider
+    /// Nil is the top of the drive.
+    let folder: CloudItem?
+    @State private var items: [CloudItem]?
+    @State private var failure: String?
+
+    var body: some View {
+        List(items ?? []) { item in
+            if item.isFolder {
+                NavigationLink {
+                    CloudFolderView(model: model, provider: provider, folder: item)
+                } label: {
+                    Label(item.name, systemImage: "folder")
+                }
+            } else if model.isAudio(item.name) {
+                Button { model.playCloud(item, among: audio, from: provider) } label: {
+                    Label(item.name, systemImage: "play.circle")
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Theme.background)
+        .overlay {
+            if let failure { ContentUnavailableView("Không đọc được", systemImage: "exclamationmark.triangle",
+                                                    description: Text(failure)) }
+            else if items == nil { ProgressView() }
+            else if items?.contains(where: { $0.isFolder || model.isAudio($0.name) }) == false {
+                ContentUnavailableView("Không có thư mục hay file nhạc", systemImage: "music.note")
+            }
+        }
+        .navigationTitle(folder?.name ?? provider.name)
+        .toolbar {
+            if let first = audio.first {
+                Button("Phát tất cả") { model.playCloud(first, among: audio, from: provider) }
+            }
+        }
+        .task {
+            do { items = try await model.cloud.list(provider, folder) }
+            catch { failure = error.localizedDescription }
+        }
+    }
+
+    /// The playable files of this folder, in listed order.
+    private var audio: [CloudItem] {
+        (items ?? []).filter { !$0.isFolder && model.isAudio($0.name) }
+    }
+}
+
+/// The folder behind a pasted link, with its own navigation and player.
+struct LinkedFolderView: View {
+    let model: AppModel
+    let folder: CloudItem
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            CloudFolderView(model: model, provider: .googleDrive, folder: folder)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Đóng") { dismiss() } }
+                }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if model.playback.track != nil { PlayerBar(model: model) }
+        }
+    }
+}

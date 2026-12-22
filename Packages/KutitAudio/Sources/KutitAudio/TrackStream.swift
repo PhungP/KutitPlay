@@ -26,8 +26,10 @@ public final class TrackStream {
     private var reachedEnd = false
     private var chunk = [Int32](repeating: 0, count: chunkFrames * 2)
 
-    public init(url: URL) throws {
-        let decoder = try PCMDecoder(url: url)
+    public typealias Open = @Sendable (URL) throws -> PCMDecoder
+
+    public init(url: URL, open: Open = { try PCMDecoder(url: $0) }) throws {
+        let decoder = try open(url)
         self.url = url
         self.decoder = decoder
         format = decoder.format
@@ -35,12 +37,28 @@ public final class TrackStream {
         ring = RingBuffer(minimumFrames: max(65_536, Int(decoder.format.sampleRate * 1.5)))
     }
 
-    public var position: Double {
-        var start = base
-        let read = ring.framesRead
-        if let appended, read > appended.boundary { start = appended.boundary }
-        return Double(read - start) / format.sampleRate
+    /// What is needed to tell the position from any thread.
+    public struct Clock: Sendable {
+        let ring: RingBuffer
+        let base: Int64
+        let boundary: Int64?
+        let rate: Double
+
+        public var position: Double {
+            var start = base
+            let read = ring.framesRead
+            if let boundary, read > boundary { start = boundary }
+            return Double(read - start) / rate
+        }
+
+        public var underruns: Int { ring.underruns }
     }
+
+    public var clock: Clock {
+        Clock(ring: ring, base: base, boundary: appended?.boundary, rate: format.sampleRate)
+    }
+
+    public var position: Double { clock.position }
 
     /// Everything has been written and played.
     public var isFinished: Bool { reachedEnd && ring.readableFrames == 0 }
@@ -60,6 +78,8 @@ public final class TrackStream {
     public func fill() throws {
         while !reachedEnd && ring.writableFrames >= Self.chunkFrames {
             let source = appended?.decoder ?? decoder
+            // Never wait for the network here: play what is buffered and come back.
+            guard source.isReady else { return }
             let count: Int
             do {
                 count = try chunk.withUnsafeMutableBufferPointer {
@@ -72,7 +92,7 @@ public final class TrackStream {
             }
             if count > 0 {
                 written += Int64(chunk.withUnsafeBufferPointer { ring.write($0.baseAddress!, count: count) })
-            } else if appended == nil, let next, let following = try? PCMDecoder(url: next),
+            } else if appended == nil, let next, next.isFileURL, let following = try? PCMDecoder(url: next),
                       following.format.sampleRate == format.sampleRate {
                 appended = (next, following, written)
             } else {

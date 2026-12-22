@@ -1,3 +1,4 @@
+import AuthenticationServices
 import Foundation
 import KutitAudio
 import KutitAudioEngineIOS
@@ -21,9 +22,14 @@ final class AppModel {
     private(set) var favoriteRefs: Set<TrackRef> = []
     private(set) var playlists: [Playlist] = []
     private(set) var scanStatus: String?
+    private(set) var cloudStatus: String?
+    /// A Drive folder opened from a pasted link.
+    var linkedFolder: CloudItem?
     var message: String?
+    let cloud = CloudAccounts()
+    private let streams = CloudStreams()
 
-    let controller = PlaybackController(engine: RemoteIOEngine())
+    let controller: PlaybackController
     let artwork = ArtworkStore(folder: .applicationSupportDirectory.appending(path: "Artwork"))
 
     private static let documentsID = "documents"
@@ -41,6 +47,7 @@ final class AppModel {
     private var savedQueue: SavedQueue?
 
     init() {
+        controller = PlaybackController(engine: RemoteIOEngine(open: { [streams] in try streams.decoder(for: $0) }))
         do {
             let opened = try LibraryStore.open(
                 at: .applicationSupportDirectory.appending(path: "library.sqlite"))
@@ -314,7 +321,7 @@ final class AppModel {
                         failed.append("\(source.lastPathComponent) (đã có file cùng tên)")
                         continue
                     }
-                    do { try FileManager.default.copyItem(at: source, to: target) }
+                    do { try Self.coordinatedCopy(source, to: target) }
                     catch { failed.append(source.lastPathComponent) }
                 }
                 return failed
@@ -322,6 +329,90 @@ final class AppModel {
             if !failed.isEmpty { message = "Không nhập được: \(failed.joined(separator: ", "))" }
             await rescan()
         }
+    }
+
+    /// A coordinated read makes a cloud provider fetch the file before it is copied.
+    private nonisolated static func coordinatedCopy(_ source: URL, to target: URL) throws {
+        var coordinationError: NSError?
+        var result: Result<Void, Error> = .success(())
+        NSFileCoordinator().coordinate(readingItemAt: source, error: &coordinationError) { readable in
+            result = Result { try FileManager.default.copyItem(at: readable, to: target) }
+        }
+        if let coordinationError { throw coordinationError }
+        try result.get()
+    }
+
+    // MARK: - Cloud
+
+    func signIn(_ provider: CloudProvider) {
+        Task {
+            do { try await cloud.signIn(provider) }
+            catch ASWebAuthenticationSessionError.canceledLogin {}
+            catch { message = error.localizedDescription }
+        }
+    }
+
+    func saveCloud(_ credentials: CloudCredentials, for provider: CloudProvider) -> Bool {
+        do {
+            try cloud.save(credentials, for: provider)
+            return true
+        } catch {
+            message = error.localizedDescription
+            return false
+        }
+    }
+
+    /// Streams `file`, with the other audio files of the list as the queue.
+    func playCloud(_ file: CloudItem, among files: [CloudItem], from provider: CloudProvider) {
+        let tracks = files.map { item in
+            streams.track(fileName: item.fileName) { [cloud] in try await cloud.contentRequest(provider, item) }
+        }
+        guard let index = files.firstIndex(of: file) else { return }
+        command { await $0.start(tracks, at: index) }
+    }
+
+    /// Plays a pasted link: a Drive folder is opened, a file starts streaming.
+    func openLink(_ text: String) {
+        if let folder = RemoteLink.driveFolder(from: text) {
+            linkedFolder = folder
+            return
+        }
+        let url: URL
+        do {
+            url = try RemoteLink.downloadURL(from: text)
+        } catch {
+            message = "Link không hợp lệ. Cần link bắt đầu bằng https://"
+            return
+        }
+        cloudStatus = "Đang mở link…"
+        Task {
+            defer { cloudStatus = nil }
+            do {
+                // Signed in or with an API key, Drive's own API also opens files shared with the user.
+                if var file = RemoteLink.driveFile(from: text),
+                   let name = try? await cloud.name(ofDriveFile: file) {
+                    file = CloudItem(id: file.id, name: name, isFolder: false, resourceKey: file.resourceKey)
+                    guard isAudio(name) else { message = "Link này không phải file nhạc."; return }
+                    playCloud(file, among: [file], from: .googleDrive)
+                    return
+                }
+                guard let name = try await CloudStreams.fileName(of: url), isAudio(name) else {
+                    message = "Link không trả về file nhạc phát được. Kiểm tra quyền chia sẻ, "
+                        + "hoặc đăng nhập Google Drive nếu file chỉ chia sẻ riêng cho bạn."
+                    return
+                }
+                let track = streams.track(fileName: CloudItem(id: "", name: name, isFolder: false).fileName) {
+                    URLRequest(url: url)
+                }
+                command { await $0.start([track], at: 0) }
+            } catch {
+                message = "Không mở được link: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    func isAudio(_ name: String) -> Bool {
+        LibraryScanner.audioExtensions.contains((name as NSString).pathExtension.lowercased())
     }
 
     func makeTestTones() {

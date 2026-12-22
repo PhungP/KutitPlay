@@ -14,12 +14,19 @@ struct LibraryView: View {
     @State private var showingFolders = false
     @State private var section = Section.albums
     @State private var query = ""
+    @State private var askingLink = false
+    @State private var link = ""
+    @State private var showingCloud = false
 
     var body: some View {
         VStack(spacing: 0) {
             browser
             // Outside the navigation stack, so the player stays on every screen.
             if let status = model.scanStatus {
+                Text(status).font(.caption).foregroundStyle(Theme.secondary).padding(8)
+                    .frame(maxWidth: .infinity).background(Theme.surface)
+            }
+            if let status = model.cloudStatus {
                 Text(status).font(.caption).foregroundStyle(Theme.secondary).padding(8)
                     .frame(maxWidth: .infinity).background(Theme.surface)
             }
@@ -38,6 +45,15 @@ struct LibraryView: View {
             .navigationDestination(for: Destination.self) { DestinationView(model: model, destination: $0) }
             .navigationTitle("KutitPlay")
             .toolbar { toolbar }
+            .alert("Phát từ link", isPresented: $askingLink) {
+                TextField("https://…", text: $link)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button("Mở") { model.openLink(link) }
+                Button("Huỷ", role: .cancel) {}
+            } message: {
+                Text("Link Google Drive công khai (bài hoặc thư mục), hoặc link trỏ thẳng tới file nhạc. "
+                    + "Nhạc được phát trực tuyến, không lưu vào máy. Thư mục cần API key hoặc đăng nhập.")
+            }
             .refreshable { await model.rescan() }
             // One importer: SwiftUI does not reliably present two on the same view.
             .fileImporter(isPresented: $importing,
@@ -48,7 +64,10 @@ struct LibraryView: View {
                 else if let folder = urls.first { model.addFolder(folder) }
             }
             .sheet(isPresented: $showingFolders) { FoldersView(model: model) }
-            .alert("Thông báo", isPresented: Binding(get: { model.message != nil },
+            .sheet(isPresented: $showingCloud) { CloudView(model: model) }
+            .sheet(item: $model.linkedFolder) { LinkedFolderView(model: model, folder: $0) }
+            // While the cloud sheet is up it shows the message itself.
+            .alert("Thông báo", isPresented: Binding(get: { model.message != nil && !showingCloud },
                                                     set: { if !$0 { model.message = nil } })) {
             } message: {
                 Text(model.message ?? "")
@@ -67,6 +86,8 @@ struct LibraryView: View {
             Menu("Thêm", systemImage: "plus") {
                 Button("Thêm thư mục", systemImage: "folder.badge.plus") { pick(.folder) }
                 Button("Nhập file", systemImage: "square.and.arrow.down") { pick(.files) }
+                Button("Phát từ link", systemImage: "link") { link = ""; askingLink = true }
+                Button("Google Drive, OneDrive", systemImage: "cloud") { showingCloud = true }
                 Button("Quản lý thư mục", systemImage: "folder") { showingFolders = true }
                 Button("Quét lại", systemImage: "arrow.clockwise") { Task { await model.rescan() } }
                 Button("Tạo file thử", systemImage: "waveform") { model.makeTestTones() }
