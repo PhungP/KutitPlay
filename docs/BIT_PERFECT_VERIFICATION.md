@@ -50,7 +50,7 @@ Chỉ L3 mới đủ để tạo hồ sơ "Verified".
 Nhiễu giả ngẫu nhiên có seed, 16 và 24-bit, mỗi rate 44,1–192 kHz, có các giá trị cực trị; đầu file có chuỗi đồng bộ để căn thời gian. **Phát ở full-scale: tháo tai nghe và loa khỏi DAC khi đo**, hoặc dùng bản pattern mức thấp chỉ đổi các bit thấp.
 
 ### Thiết bị đo
-Đã có SMSL PO100 (PRO): đèn màu cho biết nhóm sample rate, đủ cho spike S1, **không đủ** để cấp Verified. Cổng S/PDIF của nó mở đường cho L3c, nhưng MacBook Air M2 không có ngõ vào số nên còn thiếu bộ ghi S/PDIF. Để có L3, chọn thêm một: analyzer (L3a, mạnh nhất), DAC có bit test (L3b), hoặc interface có ngõ vào S/PDIF (L3c, dùng cùng PO100).
+Đã có SMSL PO100 (bản thường): đèn màu cho biết nhóm sample rate, đủ cho spike S1, **không đủ** để cấp Verified. Cổng S/PDIF của nó mở đường cho L3c, nhưng MacBook Air M2 không có ngõ vào số nên còn thiếu bộ ghi S/PDIF. Để có L3, chọn thêm một: analyzer (L3a, mạnh nhất), DAC có bit test (L3b), hoặc interface có ngõ vào S/PDIF (L3c, dùng cùng PO100).
 
 ## 4. Mỗi phép thử ghi lại
 

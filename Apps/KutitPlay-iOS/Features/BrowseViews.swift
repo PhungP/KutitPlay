@@ -1,0 +1,110 @@
+import KutitCore
+import SwiftUI
+
+extension Album {
+    var displayTitle: String { title ?? "Không rõ album" }
+    var displayArtist: String { artist ?? (isCompilation ? "Nhiều nghệ sĩ" : "Không rõ nghệ sĩ") }
+}
+
+struct AlbumGrid: View {
+    let model: AppModel
+
+    var body: some View {
+        ScrollView {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 16, alignment: .top)], spacing: 20) {
+                ForEach(model.library.albums) { album in
+                    NavigationLink(value: Destination.album(album.id)) { cell(album) }
+                        .buttonStyle(.plain)
+                }
+            }
+            .padding()
+        }
+        .background(Theme.background)
+    }
+
+    private func cell(_ album: Album) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            GeometryReader { space in
+                ArtworkView(url: album.artwork.map(model.artwork.url), side: space.size.width)
+            }
+            .aspectRatio(1, contentMode: .fit)
+            Text(album.displayTitle).font(.subheadline).foregroundStyle(Theme.text)
+            Text(album.displayArtist).font(.caption).foregroundStyle(Theme.secondary)
+        }
+        .lineLimit(1)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+enum Destination: Hashable {
+    case album(String), artist(String), genre(String)
+    case playlists, favorites, playlist(String)
+}
+
+struct GroupList: View {
+    let groups: [TrackGroup]
+    let unknown: String
+    let destination: (String) -> Destination
+
+    var body: some View {
+        List(groups) { group in
+            NavigationLink(value: destination(group.id)) {
+                HStack {
+                    Text(group.name ?? unknown).foregroundStyle(Theme.text)
+                    Spacer()
+                    Text("\(group.tracks.count)").font(.caption.monospacedDigit()).foregroundStyle(Theme.secondary)
+                }
+            }
+            .listRowBackground(Theme.surface)
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(Theme.background)
+    }
+}
+
+/// Looks the item up by id, so a rescan refreshes an open screen.
+struct DestinationView: View {
+    let model: AppModel
+    let destination: Destination
+
+    var body: some View {
+        switch destination {
+        case .album(let id):
+            let album = model.library.albums.first { $0.id == id }
+            VStack(spacing: 0) {
+                if let album {
+                    Text([album.displayArtist, album.year.map(String.init)].compactMap { $0 }
+                        .joined(separator: " · "))
+                        .font(.subheadline).foregroundStyle(Theme.secondary).padding(.vertical, 6)
+                }
+                TrackList(model: model, tracks: album?.tracks ?? [], numbered: album?.title != nil)
+            }
+            .background(Theme.background)
+            .navigationTitle(album?.displayTitle ?? "")
+            .navigationBarTitleDisplayMode(.inline)
+        case .artist(let id):
+            group(model.library.artists, id, unknown: "Không rõ nghệ sĩ")
+        case .genre(let id):
+            group(model.library.genres, id, unknown: "Không rõ thể loại")
+        case .playlists:
+            PlaylistsView(model: model)
+        case .favorites:
+            TrackList(model: model, tracks: model.favorites)
+                .overlay {
+                    if model.favorites.isEmpty {
+                        ContentUnavailableView("Chưa có bài yêu thích", systemImage: "heart")
+                    }
+                }
+                .navigationTitle("Yêu thích")
+        case .playlist(let id):
+            PlaylistView(model: model, id: id)
+        }
+    }
+
+    private func group(_ groups: [TrackGroup], _ id: String, unknown: String) -> some View {
+        let found = groups.first { $0.id == id }
+        return TrackList(model: model, tracks: found?.tracks ?? [])
+            .navigationTitle(found.map { $0.name ?? unknown } ?? "")
+    }
+}

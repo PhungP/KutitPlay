@@ -1,0 +1,130 @@
+import Foundation
+import GRDB
+
+/// A folder that contains music. `bookmark` is nil for the app's own Documents folder.
+public struct LibraryRoot: Identifiable, Hashable, Sendable, Codable, FetchableRecord, PersistableRecord {
+    public static let databaseTableName = "root"
+    public var id: String
+    public var name: String
+    public var bookmark: Data?
+
+    public init(id: String = UUID().uuidString, name: String, bookmark: Data?) {
+        self.id = id
+        self.name = name
+        self.bookmark = bookmark
+    }
+}
+
+struct TrackRecord: Codable, FetchableRecord, PersistableRecord {
+    static let databaseTableName = "track"
+    var rootID: String
+    var path: String
+    var id: String
+    var size: Int64
+    var modified: Double
+    var readable: Bool
+    var artwork: String?
+    var title: String?
+    var artist: String?
+    var albumArtist: String?
+    var album: String?
+    var genre: String?
+    var year: Int?
+    var trackNumber: Int?
+    var discNumber: Int?
+    var duration: Double?
+    var sampleRate: Double?
+    var bitDepth: Int?
+
+    var metadata: TrackMetadata {
+        var m = TrackMetadata()
+        (m.title, m.artist, m.albumArtist, m.album, m.genre) = (title, artist, albumArtist, album, genre)
+        (m.year, m.trackNumber, m.discNumber) = (year, trackNumber, discNumber)
+        (m.duration, m.sampleRate, m.bitDepth) = (duration, sampleRate, bitDepth)
+        return m
+    }
+}
+
+/// The library index and the list of music folders.
+public struct LibraryStore: Sendable {
+    let database: DatabaseQueue
+
+    /// A database that cannot be opened is set aside, never deleted.
+    /// `recovered` tells the caller to inform the user.
+    public static func open(at url: URL) throws -> (store: LibraryStore, recovered: Bool) {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        do {
+            return (try LibraryStore(database: DatabaseQueue(path: url.path)), false)
+        } catch let error as DatabaseError where [.SQLITE_CORRUPT, .SQLITE_NOTADB].contains(error.resultCode) {
+            let aside = url.appendingPathExtension("corrupt-\(Int(Date().timeIntervalSince1970))")
+            try FileManager.default.moveItem(at: url, to: aside)
+            return (try LibraryStore(database: DatabaseQueue(path: url.path)), true)
+        }
+    }
+
+    init(database: DatabaseQueue) throws {
+        self.database = database
+        var migrator = DatabaseMigrator()
+        migrator.registerMigration("v1") { db in
+            try db.create(table: "root") { t in
+                t.primaryKey("id", .text)
+                t.column("name", .text).notNull()
+                t.column("bookmark", .blob)
+            }
+            try db.create(table: "track") { t in
+                t.column("rootID", .text).notNull().references("root", onDelete: .cascade)
+                t.column("path", .text).notNull()
+                t.column("id", .text).notNull()
+                t.column("size", .integer).notNull()
+                t.column("modified", .double).notNull()
+                t.column("readable", .boolean).notNull()
+                for name in ["artwork", "title", "artist", "albumArtist", "album", "genre"] {
+                    t.column(name, .text)
+                }
+                for name in ["year", "trackNumber", "discNumber", "bitDepth"] { t.column(name, .integer) }
+                t.column("duration", .double)
+                t.column("sampleRate", .double)
+                t.primaryKey(["rootID", "path"])
+            }
+        }
+        try migrator.migrate(database)
+    }
+
+    public func roots() throws -> [LibraryRoot] {
+        try database.read { try LibraryRoot.order(Column("name")).fetchAll($0) }
+    }
+
+    public func save(_ root: LibraryRoot) throws {
+        // An upsert: replacing the row would cascade and drop its tracks.
+        try database.write { try root.upsert($0) }
+    }
+
+    /// Removes the folder from the index. Files on disk are not touched.
+    public func remove(rootID: String) throws {
+        _ = try database.write { try LibraryRoot.deleteOne($0, key: rootID) }
+    }
+
+    /// Tracks of the given folders, ordered by artist, album, disc and track number.
+    public func tracks(in folders: [String: URL]) throws -> [Track] {
+        let records = try database.read { try TrackRecord.fetchAll($0) }
+        let tracks = records.compactMap { record -> Track? in
+            guard let folder = folders[record.rootID], let id = UUID(uuidString: record.id) else { return nil }
+            return Track(id: id, url: folder.appending(path: record.path), metadata: record.metadata,
+                         artwork: record.artwork, isReadable: record.readable,
+                         ref: TrackRef(rootID: record.rootID, path: record.path))
+        }
+        return tracks.sorted(by: Self.ordering)
+    }
+
+    private static func ordering(_ a: Track, _ b: Track) -> Bool {
+        for (x, y) in [(a.metadata.albumArtist ?? a.metadata.artist, b.metadata.albumArtist ?? b.metadata.artist),
+                       (a.metadata.album, b.metadata.album)] {
+            let order = (x ?? "").localizedStandardCompare(y ?? "")
+            if order != .orderedSame { return order == .orderedAscending }
+        }
+        let left = (a.metadata.discNumber ?? 1, a.metadata.trackNumber ?? .max)
+        let right = (b.metadata.discNumber ?? 1, b.metadata.trackNumber ?? .max)
+        if left != right { return left < right }
+        return a.url.path.localizedStandardCompare(b.url.path) == .orderedAscending
+    }
+}
