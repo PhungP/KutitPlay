@@ -67,11 +67,11 @@ Thread thời gian thực: không cấp phát, không lock, không actor, không
 |---|---|
 | Nền | `#000000` |
 | Bề mặt | `#0B0A09`, `#14110F` |
-| Champagne | `#CBA36B` (trầm, từ Kutit) — phương án khác `#EAC25C` |
+| Màu nhấn | `#29B6FF` (xanh lấy từ logo của chủ dự án, đổi 22/12/2026; thay champagne `#CBA36B`) |
 | Chữ | `#F2EFE8`, phụ `#918B82` |
 | Đường kẻ | `#3A3125` |
 
-New York cho tiêu đề, SF Pro cho nội dung, số monospaced; SF Symbols; Dynamic Type, VoiceOver, Reduce Motion. Màu trạng thái verification tách khỏi champagne và luôn kèm chữ.
+New York cho tiêu đề, SF Pro cho nội dung, số monospaced; SF Symbols; Dynamic Type, VoiceOver, Reduce Motion. Màu trạng thái verification tách khỏi màu nhấn và luôn kèm chữ.
 
 Điều hướng iPhone: tab Library · Playlists · Devices · Settings, mini-player cố định, Now Playing dạng sheet toàn màn. Library chứa Albums, Artists, Tracks, Genres. Queue, Audio Info, Verification mở từ Now Playing. Lock Screen dùng `MPNowPlayingInfoCenter`; Live Activity chưa cần cho v1.
 

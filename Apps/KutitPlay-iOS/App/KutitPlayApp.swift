@@ -9,7 +9,7 @@ struct KutitPlayApp: App {
         WindowGroup {
             LibraryView(model: model)
                 .preferredColorScheme(.dark)
-                .tint(Theme.champagne)
+                .tint(Theme.accent)
         }
         .onChange(of: phase) { _, phase in
             if phase != .active { Task { await model.saveQueue() } }

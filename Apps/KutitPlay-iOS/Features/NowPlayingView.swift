@@ -102,7 +102,7 @@ struct NowPlayingView: View {
             Button("Trộn bài", systemImage: "shuffle") {
                 model.command { await $0.setShuffled(!shuffled) }
             }
-            .foregroundStyle(shuffled ? Theme.champagne : Theme.secondary)
+            .foregroundStyle(shuffled ? Theme.accent : Theme.secondary)
             .font(.title3)
             .accessibilityValue(shuffled ? "Bật" : "Tắt")
             Spacer()
@@ -124,7 +124,7 @@ struct NowPlayingView: View {
                 }
                 model.command { await $0.setRepeatMode(next) }
             }
-            .foregroundStyle(repeatMode == .off ? Theme.secondary : Theme.champagne)
+            .foregroundStyle(repeatMode == .off ? Theme.secondary : Theme.accent)
             .font(.title3)
             .accessibilityValue(repeatMode == .off ? "Tắt" : repeatMode == .all ? "Cả danh sách" : "Một bài")
         }
