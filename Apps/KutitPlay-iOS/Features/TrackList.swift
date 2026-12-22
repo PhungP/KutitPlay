@@ -15,7 +15,7 @@ struct TrackList: View {
                 TrackRow(model: model, track: track, numbered: numbered)
             }
             .listRowBackground(Theme.surface)
-            .swipeActions(edge: .leading) { favoriteButton(track).tint(Theme.champagne) }
+            .swipeActions(edge: .leading) { favoriteButton(track).tint(Theme.accent) }
             .contextMenu {
                 favoriteButton(track)
                 Menu("Thêm vào playlist", systemImage: "text.badge.plus") {
@@ -64,13 +64,13 @@ struct TrackRow: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(track.title)
-                    .foregroundStyle(track.url == model.playback.track?.url ? Theme.champagne : Theme.text)
+                    .foregroundStyle(track.url == model.playback.track?.url ? Theme.accent : Theme.text)
                 Text(subtitle(track)).font(.caption).foregroundStyle(Theme.secondary)
             }
             .lineLimit(1)
             if model.favoriteRefs.contains(track.ref) {
                 Spacer(minLength: 0)
-                Image(systemName: "heart.fill").font(.caption).foregroundStyle(Theme.champagne)
+                Image(systemName: "heart.fill").font(.caption).foregroundStyle(Theme.accent)
                     .accessibilityLabel("Yêu thích")
             }
         }

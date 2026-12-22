@@ -37,18 +37,7 @@ struct LibraryView: View {
             .searchable(text: $query, prompt: "Tìm bài, nghệ sĩ, album")
             .navigationDestination(for: Destination.self) { DestinationView(model: model, destination: $0) }
             .navigationTitle("KutitPlay")
-            .toolbar {
-                NavigationLink(value: Destination.playlists) {
-                    Label("Playlist", systemImage: "music.note.list")
-                }
-                Menu("Thêm", systemImage: "plus") {
-                    Button("Thêm thư mục", systemImage: "folder.badge.plus") { pick(.folder) }
-                    Button("Nhập file", systemImage: "square.and.arrow.down") { pick(.files) }
-                    Button("Quản lý thư mục", systemImage: "folder") { showingFolders = true }
-                    Button("Quét lại", systemImage: "arrow.clockwise") { Task { await model.rescan() } }
-                    Button("Tạo file thử", systemImage: "waveform") { model.makeTestTones() }
-                }
-            }
+            .toolbar { toolbar }
             .refreshable { await model.rescan() }
             // One importer: SwiftUI does not reliably present two on the same view.
             .fileImporter(isPresented: $importing,
@@ -63,6 +52,24 @@ struct LibraryView: View {
                                                     set: { if !$0 { model.message = nil } })) {
             } message: {
                 Text(model.message ?? "")
+            }
+        }
+    }
+
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Image("Logo").resizable().frame(width: 32, height: 32).accessibilityHidden(true)
+        }
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            NavigationLink(value: Destination.playlists) {
+                Label("Playlist", systemImage: "music.note.list")
+            }
+            Menu("Thêm", systemImage: "plus") {
+                Button("Thêm thư mục", systemImage: "folder.badge.plus") { pick(.folder) }
+                Button("Nhập file", systemImage: "square.and.arrow.down") { pick(.files) }
+                Button("Quản lý thư mục", systemImage: "folder") { showingFolders = true }
+                Button("Quét lại", systemImage: "arrow.clockwise") { Task { await model.rescan() } }
+                Button("Tạo file thử", systemImage: "waveform") { model.makeTestTones() }
             }
         }
     }
