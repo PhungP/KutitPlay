@@ -57,7 +57,8 @@ struct NowPlayingView: View {
             }
             .accessibilityElement(children: .combine)
             Spacer(minLength: 12)
-            if let track {
+            // Favourites point at library files; a streamed track is not one.
+            if let track, track.ref.rootID != CloudStreams.rootID {
                 let liked = model.favoriteRefs.contains(track.ref)
                 Button(liked ? "Bỏ yêu thích" : "Yêu thích", systemImage: liked ? "heart.fill" : "heart") {
                     model.toggleFavorite(track)

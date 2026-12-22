@@ -3,6 +3,7 @@ import AudioToolbox
 import CKutitRing
 import Foundation
 import KutitAudio
+import os
 
 public enum EngineError: Error {
     case audioUnit(String, OSStatus)
@@ -18,8 +19,17 @@ public final class RemoteIOEngine: PlaybackEngine, @unchecked Sendable {
     private var stream: TrackStream?
     private var unit: AudioUnit?
     private var feeder: DispatchSourceTimer?
+    private let open: TrackStream.Open
 
-    public init() {
+    /// Read by the UI without waiting for `queue`, which may be waiting for the network.
+    private struct Status {
+        var clock: TrackStream.Clock?
+        var output: OutputInfo?
+    }
+    private let status = OSAllocatedUnfairLock(initialState: Status())
+
+    public init(open: @escaping TrackStream.Open = { try PCMDecoder(url: $0) }) {
+        self.open = open
         session = AudioSessionCoordinator { [weak self] reason in
             guard let self else { return }
             queue.async {
@@ -41,8 +51,9 @@ public final class RemoteIOEngine: PlaybackEngine, @unchecked Sendable {
     public func prepare(_ url: URL) throws -> SourceFormat {
         try queue.sync {
             unload()
-            let stream = try TrackStream(url: url)
+            let stream = try TrackStream(url: url, open: open)
             self.stream = stream
+            publishStatus()
             return stream.format
         }
     }
@@ -90,14 +101,14 @@ public final class RemoteIOEngine: PlaybackEngine, @unchecked Sendable {
     }
 
     public var position: Double {
-        queue.sync { stream?.position ?? 0 }
+        status.withLock { $0.clock?.position ?? 0 }
     }
 
     public var outputInfo: OutputInfo? {
-        queue.sync {
-            guard unit != nil, let stream, let output = session.output else { return nil }
-            return OutputInfo(sampleRate: session.sampleRate, routeName: output.name,
-                              portType: output.port, underruns: stream.ring.underruns)
+        status.withLock { status in
+            guard let output = status.output else { return nil }
+            return OutputInfo(sampleRate: output.sampleRate, routeName: output.routeName,
+                              portType: output.portType, underruns: status.clock?.underruns ?? 0)
         }
     }
 
@@ -109,6 +120,7 @@ public final class RemoteIOEngine: PlaybackEngine, @unchecked Sendable {
         let wasPlaying = unit != nil
         haltOutput()
         try stream.seek(to: seconds)
+        publishStatus()
         try stream.fill()
         if wasPlaying {
             try startOutput(rate: stream.format.sampleRate, ring: stream.ring)
@@ -116,8 +128,18 @@ public final class RemoteIOEngine: PlaybackEngine, @unchecked Sendable {
         }
     }
 
+    private func publishStatus() {
+        let clock = stream?.clock
+        let output = unit != nil ? session.output : nil
+        let info = output.map { OutputInfo(sampleRate: session.sampleRate, routeName: $0.name,
+                                           portType: $0.port, underruns: 0) }
+        status.withLock { $0 = Status(clock: clock, output: info) }
+    }
+
     private func reportAdvance() {
-        if let advance = stream?.advance() { handler?(.advanced(advance)) }
+        let advance = stream?.advance()
+        publishStatus()
+        if let advance { handler?(.advanced(advance)) }
     }
 
     private func startFeeder() {
@@ -186,6 +208,7 @@ public final class RemoteIOEngine: PlaybackEngine, @unchecked Sendable {
         try check(AudioOutputUnitStart(au), "start")
         unit = au
         started = true
+        publishStatus()
     }
 
     /// Stops and disposes the unit. The ring keeps its content, so playback can continue.
@@ -197,11 +220,13 @@ public final class RemoteIOEngine: PlaybackEngine, @unchecked Sendable {
             AudioComponentInstanceDispose(au)
             unit = nil
         }
+        publishStatus()
     }
 
     private func unload() {
         haltOutput()
         stream = nil
+        publishStatus()
     }
 }
 #endif

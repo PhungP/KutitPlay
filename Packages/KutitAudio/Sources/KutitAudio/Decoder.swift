@@ -32,23 +32,77 @@ public final class PCMDecoder {
     public let format: SourceFormat
     private let file: ExtAudioFileRef
     private var mono: [Int32] = []
+    private let source: (any ByteSource)?
+    /// Set for a streamed file, which is opened through callbacks.
+    private let audioFile: AudioFileID?
+    private let box: Unmanaged<SourceBox>?
 
-    public init(url: URL) throws {
+    private final class SourceBox {
+        let source: any ByteSource
+        init(_ source: any ByteSource) { self.source = source }
+    }
+
+    /// False while a streamed file has nothing buffered ahead.
+    public var isReady: Bool { source?.isReady ?? true }
+
+    public convenience init(url: URL) throws {
         var ref: ExtAudioFileRef?
-        var status = ExtAudioFileOpenURL(url as CFURL, &ref)
+        let status = ExtAudioFileOpenURL(url as CFURL, &ref)
         guard status == noErr, let file = ref else { throw DecoderError.cannotOpen(status) }
-        var keep = false
-        defer { if !keep { ExtAudioFileDispose(file) } }
+        try self.init(file: file, source: nil, audioFile: nil, box: nil)
+    }
 
-        var source = AudioStreamBasicDescription()
+    /// Reads through `source` instead of the file system; the decoding is the same.
+    public convenience init(source: any ByteSource, fileExtension: String) throws {
+        let types: [String: AudioFileTypeID] = [
+            "wav": kAudioFileWAVEType, "aif": kAudioFileAIFFType, "aiff": kAudioFileAIFFType,
+            "m4a": kAudioFileM4AType, "flac": kAudioFileFLACType, "mp3": kAudioFileMP3Type,
+            "aac": kAudioFileAAC_ADTSType,
+        ]
+        let box = Unmanaged.passRetained(SourceBox(source))
+        var audioFile: AudioFileID?
+        var status = AudioFileOpenWithCallbacks(box.toOpaque(), { context, position, count, buffer, actual in
+            let source = Unmanaged<SourceBox>.fromOpaque(context).takeUnretainedValue().source
+            guard let copied = source.read(at: position, into: buffer, count: Int(count)) else {
+                actual.pointee = 0
+                return kAudioFileUnspecifiedError
+            }
+            actual.pointee = UInt32(copied)
+            return noErr
+        }, nil, { context in
+            Unmanaged<SourceBox>.fromOpaque(context).takeUnretainedValue().source.size
+        }, nil, types[fileExtension.lowercased()] ?? 0, &audioFile)
+        var file: ExtAudioFileRef?
+        if status == noErr, let audioFile { status = ExtAudioFileWrapAudioFileID(audioFile, false, &file) }
+        guard status == noErr, let file else {
+            if let audioFile { AudioFileClose(audioFile) }
+            box.release()
+            throw DecoderError.cannotOpen(status)
+        }
+        try self.init(file: file, source: source, audioFile: audioFile, box: box)
+    }
+
+    private init(file: ExtAudioFileRef, source: (any ByteSource)?, audioFile: AudioFileID?,
+                 box: Unmanaged<SourceBox>?) throws {
+        var keep = false
+        defer {
+            if !keep {
+                ExtAudioFileDispose(file)
+                if let audioFile { AudioFileClose(audioFile) }
+                box?.release()
+            }
+        }
+        var status = noErr
+
+        var input = AudioStreamBasicDescription()
         var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
-        status = ExtAudioFileGetProperty(file, kExtAudioFileProperty_FileDataFormat, &size, &source)
+        status = ExtAudioFileGetProperty(file, kExtAudioFileProperty_FileDataFormat, &size, &input)
         guard status == noErr else { throw DecoderError.cannotOpen(status) }
-        let channels = Int(source.mChannelsPerFrame)
+        let channels = Int(input.mChannelsPerFrame)
         guard channels == 1 || channels == 2 else { throw DecoderError.unsupportedChannels(channels) }
 
         var client = AudioStreamBasicDescription(
-            mSampleRate: source.mSampleRate, mFormatID: kAudioFormatLinearPCM,
+            mSampleRate: input.mSampleRate, mFormatID: kAudioFormatLinearPCM,
             mFormatFlags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked,
             mBytesPerPacket: UInt32(4 * channels), mFramesPerPacket: 1,
             mBytesPerFrame: UInt32(4 * channels), mChannelsPerFrame: UInt32(channels),
@@ -61,14 +115,21 @@ public final class PCMDecoder {
         status = ExtAudioFileGetProperty(file, kExtAudioFileProperty_FileLengthFrames, &framesSize, &frames)
         guard status == noErr else { throw DecoderError.cannotOpen(status) }
 
-        let (bits, lossless) = Self.depth(of: source)
-        format = SourceFormat(sampleRate: source.mSampleRate, channels: channels,
+        let (bits, lossless) = Self.depth(of: input)
+        format = SourceFormat(sampleRate: input.mSampleRate, channels: channels,
                               integerBits: bits, isLossless: lossless, totalFrames: frames)
         self.file = file
+        self.source = source
+        self.audioFile = audioFile
+        self.box = box
         keep = true
     }
 
-    deinit { ExtAudioFileDispose(file) }
+    deinit {
+        ExtAudioFileDispose(file)
+        if let audioFile { AudioFileClose(audioFile) }
+        box?.release()
+    }
 
     private static func depth(of f: AudioStreamBasicDescription) -> (Int?, Bool) {
         switch f.mFormatID {

@@ -1,0 +1,166 @@
+import Foundation
+
+/// Random access to a file that may still be on its way.
+public protocol ByteSource: AnyObject, Sendable {
+    var size: Int64 { get }
+    /// Blocks until the bytes are there. Returns how many were copied, nil if they cannot be had.
+    func read(at offset: Int64, into buffer: UnsafeMutableRawPointer, count: Int) -> Int?
+    /// True when the next stretch can be read without waiting.
+    var isReady: Bool { get }
+}
+
+/// A remote file read in chunks, with read-ahead. Chunks stay in memory; nothing is written to disk.
+public final class ChunkedSource: ByteSource, @unchecked Sendable {
+    /// Returns the bytes from `offset` (at most `length`) and the size of the whole file.
+    public typealias Fetch = @Sendable (_ offset: Int64, _ length: Int) async throws -> (data: Data, total: Int64)
+
+    public struct Failure: LocalizedError, CustomStringConvertible, Equatable {
+        public let reason: String
+        public var description: String { reason }
+        public var errorDescription: String? { reason }
+
+        public init(reason: String) {
+            self.reason = reason
+        }
+    }
+
+    private static let attempts = 3
+    private static let parallel = 3
+
+    private let fetch: Fetch
+    private let chunkSize: Int
+    private let readAhead: Int
+    private let timeout: TimeInterval
+    /// Guards everything below.
+    private let condition = NSCondition()
+    private var chunks: [Int: Data] = [:]
+    private var loading: Set<Int> = []
+    private var failures: [Int: Int] = [:]
+    private var lastError = "không tải được"
+    private var cursor: Int64 = 0
+    private var total: Int64 = 0
+    private var closed = false
+
+    /// Fetches the first chunk before returning, which also gives the size.
+    public init(chunkSize: Int = 512 * 1024, readAhead: Int = 16, timeout: TimeInterval = 20,
+                fetch: @escaping Fetch) throws {
+        self.fetch = fetch
+        self.chunkSize = chunkSize
+        self.readAhead = readAhead
+        self.timeout = timeout
+        condition.lock()
+        defer { condition.unlock() }
+        request(0)
+        try wait(for: 0)
+    }
+
+    public var size: Int64 {
+        condition.withLock { total }
+    }
+
+    public var isReady: Bool {
+        condition.withLock {
+            let first = Int(cursor / Int64(chunkSize))
+            var ready = true
+            for index in first...(first + 1) where Int64(index) * Int64(chunkSize) < total {
+                // A chunk that keeps failing counts as ready, so that reading it reports the error.
+                if chunks[index] == nil && failures[index, default: 0] < Self.attempts {
+                    request(index)
+                    ready = false
+                }
+            }
+            return ready
+        }
+    }
+
+    public func read(at offset: Int64, into buffer: UnsafeMutableRawPointer, count: Int) -> Int? {
+        condition.lock()
+        defer { condition.unlock() }
+        var copied = 0
+        while copied < count && offset + Int64(copied) < total {
+            let position = offset + Int64(copied)
+            let index = Int(position / Int64(chunkSize))
+            let start = Int(position % Int64(chunkSize))
+            if chunks[index] == nil {
+                request(index)
+                do { try wait(for: index) } catch { return nil }
+            }
+            guard let chunk = chunks[index], chunk.count > start else { return nil }
+            let n = min(count - copied, chunk.count - start)
+            chunk.withUnsafeBytes { buffer.advanced(by: copied).copyMemory(from: $0.baseAddress! + start, byteCount: n) }
+            copied += n
+        }
+        cursor = offset + Int64(copied)
+        prefetch()
+        return copied
+    }
+
+    /// Stops asking for more.
+    public func close() {
+        condition.withLock {
+            closed = true
+            chunks = [:]
+            condition.broadcast()
+        }
+    }
+
+    // MARK: - With `condition` held
+
+    private func wait(for index: Int) throws {
+        let deadline = Date(timeIntervalSinceNow: timeout)
+        while chunks[index] == nil {
+            if closed || failures[index, default: 0] >= Self.attempts || !condition.wait(until: deadline) {
+                // Let a later read try again.
+                failures[index] = nil
+                throw Failure(reason: lastError)
+            }
+            if chunks[index] == nil { request(index) }
+        }
+    }
+
+    private func request(_ index: Int) {
+        guard !closed, chunks[index] == nil, !loading.contains(index),
+              failures[index, default: 0] < Self.attempts else { return }
+        loading.insert(index)
+        let offset = Int64(index) * Int64(chunkSize)
+        Task.detached { [weak self, fetch, chunkSize] in
+            do {
+                let answer = try await fetch(offset, chunkSize)
+                self?.store(answer.data, total: answer.total, at: index)
+            } catch {
+                self?.fail(index, "\(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func prefetch() {
+        let first = Int(cursor / Int64(chunkSize))
+        for index in first...(first + readAhead) where Int64(index) * Int64(chunkSize) < total {
+            if loading.count >= Self.parallel { break }
+            request(index)
+        }
+        // Keep the start, the end (headers live there) and a window around the reader.
+        let last = Int(max(0, total - 1) / Int64(chunkSize))
+        chunks = chunks.filter { $0.key == 0 || $0.key == last || ($0.key >= first - 2 && $0.key <= first + readAhead) }
+    }
+
+    private func store(_ data: Data, total: Int64, at index: Int) {
+        condition.withLock {
+            loading.remove(index)
+            guard !closed else { return }
+            self.total = total
+            chunks[index] = data
+            failures[index] = nil
+            condition.broadcast()
+        }
+    }
+
+    private func fail(_ index: Int, _ reason: String) {
+        condition.withLock {
+            loading.remove(index)
+            failures[index, default: 0] += 1
+            lastError = reason
+            condition.broadcast()
+        }
+    }
+}
