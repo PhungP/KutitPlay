@@ -11,8 +11,12 @@ public protocol ByteSource: AnyObject, Sendable {
 
 /// A remote file read in chunks, with read-ahead. Chunks stay in memory; nothing is written to disk.
 public final class ChunkedSource: ByteSource, @unchecked Sendable {
-    /// Returns the bytes from `offset` (at most `length`) and the size of the whole file.
-    public typealias Fetch = @Sendable (_ offset: Int64, _ length: Int) async throws -> (data: Data, total: Int64)
+    /// The bytes asked for and the size of the whole file.
+    public typealias Answer = Result<(data: Data, total: Int64), any Error>
+    /// Answers with the bytes from `offset`, at most `length`. Must not rely on Swift's task pool:
+    /// the thread waiting for the answer may be one of that pool's.
+    public typealias Fetch = @Sendable (_ offset: Int64, _ length: Int,
+                                        _ done: @escaping @Sendable (Answer) -> Void) -> Void
 
     public struct Failure: LocalizedError, CustomStringConvertible, Equatable {
         public let reason: String
@@ -123,12 +127,13 @@ public final class ChunkedSource: ByteSource, @unchecked Sendable {
               failures[index, default: 0] < Self.attempts else { return }
         loading.insert(index)
         let offset = Int64(index) * Int64(chunkSize)
-        Task.detached { [weak self, fetch, chunkSize] in
-            do {
-                let answer = try await fetch(offset, chunkSize)
-                self?.store(answer.data, total: answer.total, at: index)
-            } catch {
-                self?.fail(index, "\(error.localizedDescription)")
+        fetch(offset, chunkSize) { [weak self] answer in
+            // Never on the caller's stack, which holds the lock.
+            DispatchQueue.global(qos: .userInitiated).async {
+                switch answer {
+                case .success(let answer): self?.store(answer.data, total: answer.total, at: index)
+                case .failure(let error): self?.fail(index, error.localizedDescription)
+                }
             }
         }
     }

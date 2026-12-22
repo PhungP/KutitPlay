@@ -4,9 +4,9 @@ import KutitAudio
 import Testing
 
 private func source(_ data: Data, failingFrom: Int64 = .max) throws -> ChunkedSource {
-    try ChunkedSource(chunkSize: 4096, readAhead: 4, timeout: 5) { offset, length in
-        if offset >= failingFrom { throw URLError(.networkConnectionLost) }
-        return (data.subdata(in: Int(offset)..<min(data.count, Int(offset) + length)), Int64(data.count))
+    try ChunkedSource(chunkSize: 4096, readAhead: 4, timeout: 5) { offset, length, done in
+        if offset >= failingFrom { return done(.failure(URLError(.networkConnectionLost))) }
+        done(.success((data.subdata(in: Int(offset)..<min(data.count, Int(offset) + length)), Int64(data.count))))
     }
 }
 
