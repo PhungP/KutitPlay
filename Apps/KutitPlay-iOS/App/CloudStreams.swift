@@ -11,6 +11,12 @@ final class CloudStreams: Sendable {
     typealias Request = @MainActor @Sendable () async throws -> URLRequest
 
     private let requests = OSAllocatedUnfairLock(initialState: [URL: Request]())
+    private let cloud: CloudAccounts
+
+    init(cloud: CloudAccounts) {
+        self.cloud = cloud
+    }
+
     /// No disk cache: streamed audio stays in memory.
     private static let session = URLSession(configuration: .ephemeral)
 
@@ -29,11 +35,45 @@ final class CloudStreams: Sendable {
 
     func decoder(for url: URL) throws -> PCMDecoder {
         guard url.scheme == Self.scheme else { return try PCMDecoder(url: url) }
-        guard let request = requests.withLock({ $0[url] }) else {
-            throw ChunkedSource.Failure(reason: "Mở lại bài này từ đám mây")
+        let request: Request
+        if let (provider, item) = CloudTrackURL.parse(url) {
+            // A library track: its address says everything needed to fetch it.
+            request = { [cloud] in try await cloud.contentRequest(provider, item) }
+        } else if let registered = requests.withLock({ $0[url] }) {
+            request = registered
+        } else {
+            throw ChunkedSource.Failure(reason: "Mở lại bài này từ link")
         }
         let source = try ChunkedSource { Self.fetch(request, offset: $0, length: $1, done: $2) }
         return try PCMDecoder(source: source, fileExtension: url.pathExtension)
+    }
+
+    /// How the library scanner reaches a provider.
+    func access(_ provider: CloudProvider) -> CloudScanner.Access {
+        CloudScanner.Access(
+            list: { [cloud] in try await cloud.list(provider, $0) },
+            reader: { [cloud] item in
+                let request: Request = { try await cloud.contentRequest(provider, item) }
+                // Small chunks: only the tags and the cover are wanted.
+                let source = try ChunkedSource(chunkSize: 128 * 1024, readAhead: 0) {
+                    Self.fetch(request, offset: $0, length: $1, done: $2)
+                }
+                return MetadataReader.Bytes(size: source.size) { offset, count in
+                    var data = Data(count: count)
+                    let copied = data.withUnsafeMutableBytes {
+                        source.read(at: offset, into: $0.baseAddress!, count: count)
+                    }
+                    return copied.map { data.prefix($0) }
+                }
+            },
+            data: { [cloud] item in
+                let request = try await cloud.contentRequest(provider, item)
+                let (data, response) = try await Self.session.data(for: request)
+                guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+                    throw ChunkedSource.Failure(reason: "Không tải được ảnh bìa")
+                }
+                return data
+            })
     }
 
     /// The thread waiting for these bytes belongs to the task pool, so nothing here may need it:

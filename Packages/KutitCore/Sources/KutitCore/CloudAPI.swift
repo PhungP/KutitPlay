@@ -41,6 +41,7 @@ public struct CloudItem: Sendable, Equatable, Identifiable, Hashable {
     public let size: Int64?
     /// Needed by some older Google links.
     public let resourceKey: String?
+    public var modified: Date? = nil
 
     public init(id: String, name: String, isFolder: Bool, size: Int64? = nil, resourceKey: String? = nil) {
         self.id = id
@@ -187,7 +188,7 @@ public enum CloudAPI {
         parts.queryItems = [
             URLQueryItem(name: "q", value: (parent == sharedWithMeID ? "sharedWithMe = true"
                 : "'\(parent)' in parents") + " and trashed = false"),
-            URLQueryItem(name: "fields", value: "nextPageToken,files(id,name,mimeType,size,resourceKey,"
+            URLQueryItem(name: "fields", value: "nextPageToken,files(id,name,mimeType,size,resourceKey,modifiedTime,"
                 + "shortcutDetails(targetId,targetMimeType,targetResourceKey))"),
             URLQueryItem(name: "pageSize", value: "1000"),
             URLQueryItem(name: "orderBy", value: "folder,name"),
@@ -225,7 +226,7 @@ public enum CloudAPI {
                     let targetResourceKey: String?
                 }
                 let id: String, name: String, mimeType: String
-                let size: String?, resourceKey: String?
+                let size: String?, resourceKey: String?, modifiedTime: String?
                 let shortcutDetails: Shortcut?
             }
             let files: [File]
@@ -237,6 +238,7 @@ public enum CloudAPI {
                 let id: String, name: String
                 let size: Int64?
                 let folder: Folder?
+                let lastModifiedDateTime: String?
             }
             let value: [Item]
             let next: String?
@@ -252,17 +254,27 @@ public enum CloudAPI {
                                          isFolder: target.targetMimeType == folderType,
                                          resourceKey: target.targetResourceKey)
                     }
-                    return CloudItem(id: file.id, name: file.name, isFolder: file.mimeType == folderType,
-                                     size: file.size.flatMap { Int64($0) }, resourceKey: file.resourceKey)
+                    var item = CloudItem(id: file.id, name: file.name, isFolder: file.mimeType == folderType,
+                                         size: file.size.flatMap { Int64($0) }, resourceKey: file.resourceKey)
+                    item.modified = date(file.modifiedTime)
+                    return item
                 }, answer.nextPageToken)
             }
             let answer = try JSONDecoder().decode(Graph.self, from: data)
             return (answer.value.map {
-                CloudItem(id: $0.id, name: $0.name, isFolder: $0.folder != nil, size: $0.size)
+                var item = CloudItem(id: $0.id, name: $0.name, isFolder: $0.folder != nil, size: $0.size)
+                item.modified = date($0.lastModifiedDateTime)
+                return item
             }, answer.next)
         } catch {
             throw CloudError.badResponse
         }
+    }
+
+    private static func date(_ text: String?) -> Date? {
+        guard let text else { return nil }
+        let precise = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+        return (try? precise.parse(text)) ?? (try? Date.ISO8601FormatStyle().parse(text))
     }
 
     /// The short reason inside an error answer of either provider.

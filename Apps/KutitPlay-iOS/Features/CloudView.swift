@@ -123,8 +123,17 @@ struct CloudFolderView: View {
         }
         .navigationTitle(folder?.name ?? provider.name)
         .toolbar {
-            if let first = audio.first {
-                Button("Phát tất cả") { model.playCloud(first, among: audio, from: provider) }
+            if let folder, items?.isEmpty == false {
+                Menu("Tuỳ chọn", systemImage: "ellipsis.circle") {
+                    if let first = audio.first {
+                        Button("Phát tất cả", systemImage: "play") {
+                            model.playCloud(first, among: audio, from: provider)
+                        }
+                    }
+                    Button("Thêm vào thư viện", systemImage: "plus.rectangle.on.folder") {
+                        model.addToLibrary(folder, from: provider)
+                    }
+                }
             }
         }
         .task {

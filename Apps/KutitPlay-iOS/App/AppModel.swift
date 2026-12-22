@@ -27,7 +27,7 @@ final class AppModel {
     var linkedFolder: CloudItem?
     var message: String?
     let cloud = CloudAccounts()
-    private let streams = CloudStreams()
+    private let streams: CloudStreams
 
     let controller: PlaybackController
     let artwork = ArtworkStore(folder: .applicationSupportDirectory.appending(path: "Artwork"))
@@ -40,6 +40,13 @@ final class AppModel {
     private var urls: [String: URL] = [:]
     private var scanning = false
     private var scanRequested = false
+    private var scanCloud = false
+    /// Library tracks by record id, to show what has been learnt about a queued track.
+    private var tracksByID: [UUID: Track] = [:]
+    /// Cloud tracks on screen whose tags are wanted, newest last.
+    private var wantedTags: [Track] = []
+    private var triedTags: Set<UUID> = []
+    private var readingTags = false
     /// Nil when user data cannot be read; nothing is then written over it.
     private var userData: UserDataStore?
     /// False until the saved queue is back in full, so a partial one never replaces it.
@@ -47,6 +54,8 @@ final class AppModel {
     private var savedQueue: SavedQueue?
 
     init() {
+        let streams = CloudStreams(cloud: cloud)
+        self.streams = streams
         controller = PlaybackController(engine: RemoteIOEngine(open: { [streams] in try streams.decoder(for: $0) }))
         do {
             let opened = try LibraryStore.open(
@@ -69,7 +78,8 @@ final class AppModel {
         Task { [weak self, controller] in
             for await snapshot in await controller.snapshots() {
                 self?.playback = snapshot
-                self?.media?.update(snapshot, position: controller.position)
+                self?.updateMedia()
+                if let track = snapshot.track { self?.wantTags(for: track) }
                 await self?.saveQueue()
             }
         }
@@ -85,6 +95,13 @@ final class AppModel {
                 if self?.playback.state == .playing { await self?.saveQueue() }
             }
         }
+    }
+
+    /// Lock Screen and Control Center.
+    private func updateMedia() {
+        var shown = playback
+        shown.track = nowPlaying
+        media?.update(shown, position: controller.position)
     }
 
     // MARK: - Queue
@@ -203,6 +220,7 @@ final class AppModel {
     }
 
     private func resolve(_ root: LibraryRoot) -> URL? {
+        if let cloud = root.cloud { return CloudTrackURL.base(cloud.provider, rootID: root.id) }
         guard let bookmark = root.bookmark else { return documents }
         var stale = false
         guard let url = try? URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &stale),
@@ -221,7 +239,7 @@ final class AppModel {
             return
         }
         let path = url.standardizedFileURL.path
-        let overlaps = (Array(urls.values) + [documents]).contains {
+        let overlaps = (urls.values.filter(\.isFileURL) + [documents]).contains {
             let other = $0.standardizedFileURL.path
             return path == other || path.hasPrefix(other + "/") || other.hasPrefix(path + "/")
         }
@@ -257,8 +275,13 @@ final class AppModel {
 
     // MARK: - Library
 
-    func rescan() async {
+    /// Cloud folders are listed only when asked: it needs the network and a sign-in.
+    func rescan(includingCloud: Bool = false) async {
         guard let store else { return }
+        if includingCloud {
+            scanCloud = true
+            triedTags = []
+        }
         // A request during a scan makes the running one go round again.
         scanRequested = true
         guard !scanning else { return }
@@ -271,16 +294,28 @@ final class AppModel {
         while scanRequested {
             scanRequested = false
             resolveFolders()
+            let cloudRoots = Dictionary(uniqueKeysWithValues: ((try? store.roots()) ?? [])
+                .compactMap { root in root.cloud.map { (root.id, $0) } })
+            let withCloud = scanCloud
+            scanCloud = false
             var failed: [String] = []
             for folder in folders {
+                if cloudRoots[folder.id] != nil && !withCloud { continue }
                 guard let url = urls[folder.id] else { failed.append(folder.name); continue }
                 scanStatus = "Đang quét \(folder.name)…"
                 do {
                     let name = folder.name
-                    _ = try await scanner.scan(rootID: folder.id, folder: url) { [weak self] done, total in
+                    let progress: @Sendable (Int, Int) -> Void = { [weak self] done, total in
                         Task { @MainActor in
                             if self?.scanning == true { self?.scanStatus = "Đang quét \(name): \(done)/\(total)" }
                         }
+                    }
+                    if let cloudFolder = cloudRoots[folder.id] {
+                        let cloudScanner = CloudScanner(store: store, artwork: artwork,
+                                                        access: streams.access(cloudFolder.provider))
+                        _ = try await cloudScanner.scan(rootID: folder.id, folder: cloudFolder, progress: progress)
+                    } else {
+                        _ = try await scanner.scan(rootID: folder.id, folder: url, progress: progress)
                     }
                 } catch {
                     // A folder removed while it was being scanned is not a failure.
@@ -301,7 +336,9 @@ final class AppModel {
                 let tracks = try store.tracks(in: folders)
                 return (LibraryIndex(tracks: tracks), TrackResolver(tracks: tracks, folderNames: names))
             }.value
+            tracksByID = Dictionary(library.tracks.map { ($0.id, $0) }) { first, _ in first }
             reloadUserData()
+            updateMedia()
         } catch {
             message = "Không đọc được thư viện: \(error.localizedDescription)"
         }
@@ -369,6 +406,63 @@ final class AppModel {
         }
         guard let index = files.firstIndex(of: file) else { return }
         command { await $0.start(tracks, at: index) }
+    }
+
+    /// Keeps a cloud folder in the library: its tags and covers are read, its audio stays in the cloud.
+    func addToLibrary(_ folder: CloudItem, from provider: CloudProvider) {
+        guard let store else { return }
+        let added = CloudFolder(provider: provider, folderID: folder.id, resourceKey: folder.resourceKey)
+        do {
+            if try store.roots().contains(where: { $0.cloud?.provider == provider && $0.cloud?.folderID == folder.id }) {
+                message = "Thư mục này đã có trong thư viện. Đang quét lại."
+            } else {
+                let name = folder.name == provider.name ? provider.name : "\(folder.name) (\(provider.name))"
+                try store.save(LibraryRoot(name: name, bookmark: nil, cloud: added))
+                message = "Đang liệt kê thư mục. Tên bài, ảnh bìa được đọc dần khi bạn xem hoặc phát."
+            }
+        } catch {
+            message = "Không thêm được thư mục: \(error.localizedDescription)"
+            return
+        }
+        resolveFolders()
+        Task { await rescan(includingCloud: true) }
+    }
+
+    /// The library's current knowledge of a track; a queued copy may predate its tags.
+    func latest(_ track: Track) -> Track { tracksByID[track.id] ?? track }
+
+    var nowPlaying: Track? { playback.track.map(latest) }
+
+    /// Called for tracks that are shown or played. Cloud tracks get their tags read then.
+    func wantTags(for track: Track) {
+        let track = latest(track)
+        guard track.metadata.sampleRate == nil, CloudTrackURL.parse(track.url) != nil,
+              !triedTags.contains(track.id) else { return }
+        wantedTags.removeAll { $0.id == track.id }
+        wantedTags.append(track)
+        guard !readingTags else { return }
+        readingTags = true
+        Task { await readWantedTags() }
+    }
+
+    /// One file at a time, the most recently shown first.
+    private func readWantedTags() async {
+        defer { readingTags = false }
+        guard let store else { return }
+        var unread = 0
+        var lastReload = ContinuousClock.now
+        while let track = wantedTags.popLast() {
+            triedTags.insert(track.id)
+            guard let (provider, _) = CloudTrackURL.parse(track.url) else { continue }
+            let scanner = CloudScanner(store: store, artwork: artwork, access: streams.access(provider))
+            if await scanner.readTags(rootID: track.ref.rootID, path: track.ref.path) { unread += 1 }
+            // Not after every file: each reload regroups the whole library.
+            if unread > 0 && (wantedTags.isEmpty || lastReload.duration(to: .now) > .seconds(3)) {
+                await reloadTracks()
+                unread = 0
+                lastReload = .now
+            }
+        }
     }
 
     /// Plays a pasted link: a Drive folder is opened, a file starts streaming.

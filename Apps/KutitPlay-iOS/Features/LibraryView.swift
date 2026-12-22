@@ -54,7 +54,7 @@ struct LibraryView: View {
                 Text("Link Google Drive công khai (bài hoặc thư mục), hoặc link trỏ thẳng tới file nhạc. "
                     + "Nhạc được phát trực tuyến, không lưu vào máy. Thư mục cần API key hoặc đăng nhập.")
             }
-            .refreshable { await model.rescan() }
+            .refreshable { await model.rescan(includingCloud: true) }
             // One importer: SwiftUI does not reliably present two on the same view.
             .fileImporter(isPresented: $importing,
                           allowedContentTypes: picking == .folder ? [.folder] : [.audio],
@@ -89,7 +89,7 @@ struct LibraryView: View {
                 Button("Phát từ link", systemImage: "link") { link = ""; askingLink = true }
                 Button("Google Drive, OneDrive", systemImage: "cloud") { showingCloud = true }
                 Button("Quản lý thư mục", systemImage: "folder") { showingFolders = true }
-                Button("Quét lại", systemImage: "arrow.clockwise") { Task { await model.rescan() } }
+                Button("Quét lại", systemImage: "arrow.clockwise") { Task { await model.rescan(includingCloud: true) } }
                 Button("Tạo file thử", systemImage: "waveform") { model.makeTestTones() }
             }
         }

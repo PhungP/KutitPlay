@@ -11,9 +11,18 @@ enum FLACTags {
     static func read(_ url: URL) throws -> Result {
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
+        return try read { offset, count in
+            try file.seek(toOffset: UInt64(offset))
+            return try file.read(upToCount: count)
+        }
+    }
 
+    /// `at` returns up to `count` bytes from `offset`.
+    static func read(at: (_ offset: Int64, _ count: Int) throws -> Data?) throws -> Result {
+        var offset: Int64 = 0
         func bytes(_ count: Int) throws -> Data? {
-            guard let data = try file.read(upToCount: count), data.count == count else { return nil }
+            guard let data = try at(offset, count), data.count == count else { return nil }
+            offset += Int64(count)
             return data
         }
 
@@ -23,7 +32,7 @@ enum FLACTags {
         if magic.prefix(3) == Data("ID3".utf8) {
             guard let rest = try bytes(6) else { return result }
             let size = rest.suffix(4).reduce(0) { $0 << 7 | Int($1 & 0x7F) }
-            try file.seek(toOffset: UInt64(10 + size))
+            offset = Int64(10 + size)
             guard let next = try bytes(4) else { return result }
             magic = next
         }
@@ -46,7 +55,7 @@ enum FLACTags {
                     isFrontCover = picture.type == 3
                 }
             } else {
-                try file.seek(toOffset: try file.offset() + UInt64(length))
+                offset += Int64(length)
             }
         }
         return result

@@ -34,10 +34,10 @@ struct PlayerBar: View {
 
     private var summary: some View {
         HStack(spacing: 12) {
-            ArtworkView(url: model.playback.track?.artwork.map(model.artwork.url), side: 48)
+            ArtworkView(url: model.nowPlaying?.artwork.map(model.artwork.url), side: 48)
             VStack(alignment: .leading) {
-                Text(model.playback.track?.title ?? "").font(.system(.headline, design: .serif))
-                Text(model.playback.problem ?? model.playback.track?.metadata.artist ?? "")
+                Text(model.nowPlaying?.title ?? "").font(.system(.headline, design: .serif))
+                Text(model.playback.problem ?? model.nowPlaying?.metadata.artist ?? "")
                     .font(.subheadline)
                     .foregroundStyle(model.playback.problem == nil ? Theme.secondary : .orange)
             }
