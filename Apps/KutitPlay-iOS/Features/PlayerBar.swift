@@ -37,7 +37,8 @@ struct PlayerBar: View {
             ArtworkView(url: model.nowPlaying?.artwork.map(model.artwork.url), side: 48)
             VStack(alignment: .leading) {
                 Text(model.nowPlaying?.title ?? "").font(.system(.headline, design: .serif))
-                Text(model.playback.problem ?? model.nowPlaying?.metadata.artist ?? "")
+                Text(model.speaker.renderer.map { String(localized: "Đang phát ra \($0.name)") }
+                     ?? model.playback.problem ?? model.nowPlaying?.metadata.artist ?? "")
                     .font(.subheadline)
                     .foregroundStyle(model.playback.problem == nil ? Theme.secondary : .orange)
             }

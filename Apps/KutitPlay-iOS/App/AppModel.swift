@@ -27,6 +27,7 @@ final class AppModel {
     var linkedFolder: CloudItem?
     var message: String?
     let cloud = CloudAccounts()
+    let speaker = SpeakerOutput()
     private let streams: CloudStreams
 
     let controller: PlaybackController
@@ -78,6 +79,8 @@ final class AppModel {
         Task { [weak self, controller] in
             for await snapshot in await controller.snapshots() {
                 self?.playback = snapshot
+                // Never both at once: playing here ends the speaker's turn.
+                if snapshot.state == .playing { await self?.speaker.stop() }
                 self?.updateMedia()
                 if let track = snapshot.track {
                     self?.wantTags(for: track)
@@ -431,6 +434,30 @@ final class AppModel {
         }
         guard let index = items.firstIndex(of: item), tracks.indices.contains(index) else { return }
         command { await $0.start(tracks, at: index) }
+    }
+
+    /// Hands the queue to a speaker, starting with the current track, and stops playing here.
+    func playOnSpeaker(_ renderer: MediaRenderer) {
+        Task {
+            let current = await controller.snapshot
+            var songs: [RendererSong] = []
+            var start: Int?
+            for (position, queued) in await controller.upcoming.enumerated() {
+                let track = latest(queued)
+                guard let url = await streams.speakerURL(track.url) else { continue }
+                if position == current.queuePosition { start = songs.count }
+                songs.append(RendererSong(url: url, title: track.title, artist: track.metadata.artist,
+                                          fileExtension: track.url.pathExtension.isEmpty
+                                              ? (track.ref.path as NSString).pathExtension : track.url.pathExtension,
+                                          duration: track.metadata.duration))
+            }
+            guard let start else {
+                message = String(localized: "Mở một bài từ máy chủ NAS/UPnP trước, rồi chọn loa.")
+                return
+            }
+            await controller.pause()
+            await speaker.start(on: renderer, songs: songs, at: start)
+        }
     }
 
     /// Keeps a media server's folder in the library, from what the server says about its songs.

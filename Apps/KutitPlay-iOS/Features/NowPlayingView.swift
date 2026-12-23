@@ -8,6 +8,7 @@ struct NowPlayingView: View {
     /// Set while the slider is dragged; the engine is only asked to seek on release.
     @State private var scrubbing: Double?
     @State private var showingAudioInfo = false
+    @State private var showingSpeakers = false
 
     private var track: Track? { model.nowPlaying }
 
@@ -23,6 +24,9 @@ struct NowPlayingView: View {
                     technical
                     Button("Thông tin âm thanh", systemImage: "waveform") { showingAudioInfo = true }
                         .font(.footnote)
+                    Button(model.speaker.renderer.map { String(localized: "Đang phát ra \($0.name)") }
+                           ?? String(localized: "Loa trong mạng"), systemImage: "hifispeaker") { showingSpeakers = true }
+                        .font(.footnote)
                 }
                 .padding(.horizontal, 24)
                 .padding(.bottom)
@@ -30,6 +34,7 @@ struct NowPlayingView: View {
             .background(Theme.background)
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showingAudioInfo) { AudioInfoView(model: model) }
+            .sheet(isPresented: $showingSpeakers) { SpeakerView(model: model) }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Đóng", systemImage: "chevron.down") { dismiss() }

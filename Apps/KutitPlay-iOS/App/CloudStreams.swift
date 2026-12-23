@@ -21,6 +21,15 @@ final class CloudStreams: Sendable {
     private static let session = URLSession(configuration: .ephemeral)
 
     /// A track that streams `fileName` from wherever `request` points.
+    /// The address a speaker can fetch the track from by itself: plain HTTP with nothing to
+    /// sign in with, which is what a media server gives. Nil for everything else.
+    func speakerURL(_ url: URL) async -> URL? {
+        if let resource = MediaTrackURL.resource(url) { return resource }
+        guard let request = requests.withLock({ $0[url] }), let real = try? await request(),
+              real.url?.scheme == "http", real.allHTTPHeaderFields?.isEmpty ?? true else { return nil }
+        return real.url
+    }
+
     func track(fileName: String, metadata known: TrackMetadata = TrackMetadata(),
                request: @escaping Request) -> Track {
         var parts = URLComponents()
