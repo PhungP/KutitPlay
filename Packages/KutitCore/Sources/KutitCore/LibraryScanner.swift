@@ -2,6 +2,8 @@ import Foundation
 import GRDB
 
 public struct ScanResult: Sendable, Equatable {
+    /// Folders of a cloud scan that could not be opened.
+    public var unreadFolders = 0
     public var added = 0
     public var updated = 0
     public var removed = 0

@@ -94,7 +94,13 @@ struct CloudFolderView: View {
     @State private var failure: String?
 
     var body: some View {
-        List(items ?? []) { item in
+        List {
+            if let folder, items?.isEmpty == false {
+                Button("Thêm vào thư viện", systemImage: "plus.rectangle.on.folder") {
+                    model.addToLibrary(folder, from: provider)
+                }
+            }
+            ForEach(items ?? []) { item in
             if item.isFolder {
                 NavigationLink {
                     CloudFolderView(model: model, provider: provider, folder: item)
@@ -105,6 +111,7 @@ struct CloudFolderView: View {
                 Button { model.playCloud(item, among: audio, from: provider) } label: {
                     Label(item.name, systemImage: "play.circle")
                 }
+            }
             }
         }
         .scrollContentBackground(.hidden)
@@ -153,6 +160,11 @@ struct LinkedFolderView: View {
     var body: some View {
         NavigationStack {
             CloudFolderView(model: model, provider: .googleDrive, folder: folder)
+                .alert("Thông báo", isPresented: Binding(get: { model.message != nil },
+                                                        set: { if !$0 { model.message = nil } })) {
+                } message: {
+                    Text(model.message ?? "")
+                }
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Đóng") { dismiss() } }
                 }

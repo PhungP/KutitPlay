@@ -13,6 +13,8 @@ Yêu cầu của chủ dự án 22/12/2026: SMB, UPnP/DLNA, hoàn thiện bản 
 
 ## Giới hạn đã biết
 
+- Link đã lưu: mọi link https tới file nhạc đều lưu được; chỉ link Google Drive thêm được vào thư viện, và cần đăng nhập hoặc API key.
+- Quét thư mục đám mây: thư mục con không mở được thì bỏ qua, và lần quét đó không xoá bài nào. Chưa thử với "Được chia sẻ với tôi" trên tài khoản thật.
 - Nguồn trong mạng (máy chủ NAS/UPnP, thư mục SMB thêm qua app Tệp) không trả lời thì nhạc của nó tạm ẩn khỏi thư viện; playlist vẫn giữ. Kiểm tra khi mở app, khi mạng đổi và mỗi 30 giây. Nhạc đám mây không bị ẩn khi mất Internet. Chưa thử với thư mục SMB thật.
 - Link Google Drive không cần đăng nhập dùng địa chỉ tải không thuộc API chính thức, Google có thể đổi. Cách chính thức (Drive API) cần API key.
 - Link **thư mục** Drive cần API key hoặc đăng nhập.

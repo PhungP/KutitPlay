@@ -97,6 +97,12 @@ final class CloudAccounts {
 
     /// Every item of one folder.
     func list(_ provider: CloudProvider, _ folder: CloudItem?) async throws -> [CloudItem] {
+        if folder?.id == CloudAPI.savedLinksID {
+            return SavedLink.load().compactMap { link in
+                guard link.inLibrary, let id = link.driveID else { return nil }
+                return CloudItem(id: id, name: link.name, isFolder: false, resourceKey: link.resourceKey)
+            }
+        }
         var items: [CloudItem] = []
         var page: String?
         repeat {

@@ -21,6 +21,9 @@ final class AppModel {
     private(set) var resolver = TrackResolver()
     /// Roots on the network that do not answer; their music is hidden until they do.
     private(set) var offline = Set(UserDefaults.standard.stringArray(forKey: AppModel.offlineKey) ?? [])
+    /// Sources the user chose not to see in the library.
+    private(set) var hiddenSources = Set(UserDefaults.standard.stringArray(forKey: AppModel.hiddenKey) ?? [])
+    private(set) var links = SavedLink.load()
     private(set) var favorites: [Track] = []
     private(set) var favoriteRefs: Set<TrackRef> = []
     private(set) var playlists: [Playlist] = []
@@ -38,6 +41,7 @@ final class AppModel {
 
     private static let documentsID = "documents"
     private static let offlineKey = "offlineRoots"
+    private static let hiddenKey = "hiddenRoots"
     private let network = NWPathMonitor()
     private var checkingSources = false
     private var sourceCheckWanted = false
@@ -180,7 +184,7 @@ final class AppModel {
         do {
             let all = try userData.favorites().compactMap(resolver.track)
             favoriteRefs = Set(all.map(\.ref))
-            favorites = all.filter { !offline.contains($0.ref.rootID) }
+            favorites = all.filter { !offline.contains($0.ref.rootID) && !hiddenSources.contains($0.ref.rootID) }
             playlists = try userData.playlists()
         } catch {
             message = String(localized: "Không đọc được playlist: \(error.localizedDescription)")
@@ -300,6 +304,12 @@ final class AppModel {
 
     // MARK: - Library
 
+    func setShown(_ shown: Bool, source id: String) {
+        if shown { hiddenSources.remove(id) } else { hiddenSources.insert(id) }
+        UserDefaults.standard.set(Array(hiddenSources), forKey: Self.hiddenKey)
+        Task { await reloadTracks() }
+    }
+
     /// Asks each folder on a server or a share whether it is still there.
     func checkSources() async {
         sourceCheckWanted = true
@@ -364,6 +374,7 @@ final class AppModel {
             let withCloud = scanCloud
             scanCloud = false
             var failed: [String] = []
+            var unreadFolders = 0
             for folder in folders {
                 if (cloudRoots[folder.id] != nil || mediaRoots[folder.id] != nil) && !withCloud { continue }
                 if offline.contains(folder.id) { continue }
@@ -379,7 +390,8 @@ final class AppModel {
                     if let cloudFolder = cloudRoots[folder.id] {
                         let cloudScanner = CloudScanner(store: store, artwork: artwork,
                                                         access: streams.access(cloudFolder.provider))
-                        _ = try await cloudScanner.scan(rootID: folder.id, folder: cloudFolder, progress: progress)
+                        unreadFolders += try await cloudScanner.scan(rootID: folder.id, folder: cloudFolder,
+                                                                     progress: progress).unreadFolders
                     } else if let mediaFolder = mediaRoots[folder.id] {
                         let server = MediaServer(name: folder.name, control: mediaFolder.control)
                         let mediaScanner = MediaScanner(store: store, artwork: artwork,
@@ -395,13 +407,14 @@ final class AppModel {
                 await reloadTracks()
             }
             if !failed.isEmpty { message = String(localized: "Không quét được: \(failed.joined(separator: ", "))") }
+            else if unreadFolders > 0 { message = String(localized: "Bỏ qua \(unreadFolders) thư mục không mở được.") }
         }
     }
 
     private func reloadTracks() async {
         guard let store else { return }
         let folders = urls
-        let hidden = offline
+        let hidden = offline.union(hiddenSources)
         let names = Dictionary(uniqueKeysWithValues: self.folders.map { ($0.id, $0.name) })
         do {
             (library, resolver) = try await Task.detached {
@@ -556,6 +569,77 @@ final class AppModel {
             message = String(localized: "Không thêm được thư mục: \(error.localizedDescription)")
             return
         }
+        resolveFolders()
+        Task { await rescan(includingCloud: true) }
+    }
+
+    // MARK: - Saved links
+
+    /// Keeps a link, with the name of what it points to. Nil when it is not a usable link.
+    @discardableResult func saveLink(_ text: String) async -> SavedLink? {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let saved = links.first(where: { $0.url == text }) { return saved }
+        let folder = RemoteLink.driveFolder(from: text)
+        guard let address = folder == nil ? try? RemoteLink.downloadURL(from: text) : URL(string: text) else {
+            message = String(localized: "Link không hợp lệ. Cần link bắt đầu bằng https://")
+            return nil
+        }
+        cloudStatus = String(localized: "Đang mở link…")
+        defer { cloudStatus = nil }
+        let drive = folder ?? RemoteLink.driveFile(from: text)
+        var name: String?
+        if let drive { name = try? await cloud.name(ofDriveFile: drive) }
+        if name == nil && folder == nil { name = (try? await CloudStreams.fileName(of: address)) ?? nil }
+        if folder == nil, name.map(isAudio) != true {
+            message = String(localized: "Link không trả về file nhạc phát được. Kiểm tra quyền chia sẻ, hoặc đăng nhập Google Drive nếu file chỉ chia sẻ riêng cho bạn.")
+            return nil
+        }
+        let link = SavedLink(url: text, name: name ?? String(localized: "Thư mục Google Drive"),
+                             driveID: drive?.id, resourceKey: drive?.resourceKey, isFolder: folder != nil)
+        links.append(link)
+        SavedLink.store(links)
+        return link
+    }
+
+    func removeLink(_ link: SavedLink) {
+        links.removeAll { $0.id == link.id }
+        SavedLink.store(links)
+        if link.inLibrary { Task { await rescan(includingCloud: true) } }
+    }
+
+    func isInLibrary(_ link: SavedLink) -> Bool {
+        let cloudRoots = ((try? store?.roots()) ?? []).compactMap(\.cloud).filter { $0.provider == .googleDrive }
+        if link.isFolder { return cloudRoots.contains { $0.folderID == link.driveID } }
+        return link.inLibrary && cloudRoots.contains { $0.folderID == CloudAPI.savedLinksID }
+    }
+
+    /// Reading a Drive file or folder into the library goes through the Drive API.
+    func addToLibrary(_ link: SavedLink) {
+        guard let store, let id = link.driveID else { return }
+        guard cloud.signedIn.contains(.googleDrive) || cloud.credentials[.googleDrive]?.apiKey.isEmpty == false else {
+            message = String(localized: "Thêm link vào thư viện cần đăng nhập Google Drive hoặc API key.")
+            return
+        }
+        if link.isFolder {
+            addToLibrary(CloudItem(id: id, name: link.name, isFolder: true, resourceKey: link.resourceKey),
+                         from: .googleDrive)
+            // The list of links shows what is in the library.
+            links = SavedLink.load()
+            return
+        }
+        guard let index = links.firstIndex(where: { $0.id == link.id }) else { return }
+        links[index].inLibrary = true
+        SavedLink.store(links)
+        do {
+            if try !store.roots().contains(where: { $0.cloud?.folderID == CloudAPI.savedLinksID }) {
+                try store.save(LibraryRoot(name: String(localized: "Link đã lưu"), bookmark: nil,
+                                           cloud: CloudFolder(provider: .googleDrive, folderID: CloudAPI.savedLinksID)))
+            }
+        } catch {
+            message = String(localized: "Không thêm được thư mục: \(error.localizedDescription)")
+            return
+        }
+        message = String(localized: "Đang thêm vào thư viện. Giữ app mở đến khi quét xong.")
         resolveFolders()
         Task { await rescan(includingCloud: true) }
     }
