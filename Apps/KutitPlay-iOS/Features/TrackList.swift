@@ -6,11 +6,20 @@ struct TrackList: View {
     let tracks: [Track]
     /// Inside an album the number replaces the cover.
     var numbered = false
+    /// Listed above the tracks when browsing by folder.
+    var subfolders: [(name: String, destination: Destination)] = []
     @State private var namingFor: Track?
     @State private var newName = ""
 
     var body: some View {
-        List(tracks) { track in
+        List {
+            ForEach(subfolders, id: \.name) { folder in
+                NavigationLink(value: folder.destination) {
+                    Label(folder.name, systemImage: "folder").foregroundStyle(Theme.text)
+                }
+                .listRowBackground(Theme.surface)
+            }
+            ForEach(tracks) { track in
             Button { model.play(track, in: tracks) } label: {
                 TrackRow(model: model, track: track, numbered: numbered)
             }
@@ -27,6 +36,7 @@ struct TrackList: View {
                         Button(playlist.name) { model.add(track, to: playlist.id) }
                     }
                 }
+            }
             }
         }
         .listStyle(.plain)

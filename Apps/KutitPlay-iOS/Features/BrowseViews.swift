@@ -40,6 +40,7 @@ struct AlbumGrid: View {
 enum Destination: Hashable {
     case album(String), artist(String), genre(String)
     case playlists, favorites, playlist(String)
+    case folder(rootID: String, path: String)
 }
 
 struct GroupList: View {
@@ -104,6 +105,8 @@ struct DestinationView: View {
                 .navigationTitle("Yêu thích")
         case .playlist(let id):
             PlaylistView(model: model, id: id)
+        case .folder(let rootID, let path):
+            FolderBrowser(model: model, rootID: rootID, path: path)
         }
     }
 
@@ -111,5 +114,39 @@ struct DestinationView: View {
         let found = groups.first { $0.id == id }
         return TrackList(model: model, tracks: found?.tracks ?? [])
             .navigationTitle(found.map { $0.name ?? unknown } ?? "")
+    }
+}
+
+/// The library as its files are arranged: first the folders that were added, then what is in them.
+struct FolderList: View {
+    let model: AppModel
+
+    var body: some View {
+        let used = Set(model.library.tracks.map(\.ref.rootID))
+        List(model.folders.filter { used.contains($0.id) }) { folder in
+            NavigationLink(value: Destination.folder(rootID: folder.id, path: "")) {
+                Label(folder.name, systemImage: "folder").foregroundStyle(Theme.text)
+            }
+            .listRowBackground(Theme.surface)
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(Theme.background)
+    }
+}
+
+private struct FolderBrowser: View {
+    let model: AppModel
+    let rootID: String
+    let path: String
+
+    var body: some View {
+        let inside = model.library.folder(rootID: rootID, path: path)
+        TrackList(model: model, tracks: inside.tracks, subfolders: inside.folders.map { name in
+            (name, .folder(rootID: rootID, path: path.isEmpty ? name : "\(path)/\(name)"))
+        })
+        .navigationTitle(path.isEmpty ? model.folders.first { $0.id == rootID }?.name ?? ""
+                                      : (path as NSString).lastPathComponent)
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

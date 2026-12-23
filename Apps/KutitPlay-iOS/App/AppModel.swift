@@ -3,6 +3,7 @@ import Foundation
 import KutitAudio
 import KutitAudioEngineIOS
 import KutitCore
+import Network
 import Observation
 
 @MainActor
@@ -18,6 +19,8 @@ final class AppModel {
     private(set) var folders: [Folder] = []
     private(set) var playback = PlaybackSnapshot()
     private(set) var resolver = TrackResolver()
+    /// Roots on the network that do not answer; their music is hidden until they do.
+    private(set) var offline = Set(UserDefaults.standard.stringArray(forKey: AppModel.offlineKey) ?? [])
     private(set) var favorites: [Track] = []
     private(set) var favoriteRefs: Set<TrackRef> = []
     private(set) var playlists: [Playlist] = []
@@ -34,6 +37,10 @@ final class AppModel {
     let artwork = ArtworkStore(folder: .applicationSupportDirectory.appending(path: "Artwork"))
 
     private static let documentsID = "documents"
+    private static let offlineKey = "offlineRoots"
+    private let network = NWPathMonitor()
+    private var checkingSources = false
+    private var sourceCheckWanted = false
     private var documents: URL { .documentsDirectory }
     private var store: LibraryStore?
     private var media: SystemMediaControls?
@@ -93,12 +100,22 @@ final class AppModel {
             resolveFolders()
             await reloadTracks()  // show the saved index before looking for changes
             await restoreQueue()
+            await checkSources()
             await rescan()
         }
+        // Leaving or joining a network is when a NAS goes or comes.
+        network.pathUpdateHandler = { [weak self] _ in
+            Task { @MainActor in await self?.checkSources() }
+        }
+        network.start(queue: .global(qos: .utility))
         Task { [weak self] in
+            var ticks = 0
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(5))
                 if self?.playback.state == .playing { await self?.saveQueue() }
+                // A server can be switched off while the network stays.
+                ticks += 1
+                if ticks % 6 == 0 { await self?.checkSources() }
             }
         }
     }
@@ -161,8 +178,9 @@ final class AppModel {
     private func reloadUserData() {
         guard let userData else { return }
         do {
-            favorites = try userData.favorites().compactMap(resolver.track)
-            favoriteRefs = Set(favorites.map(\.ref))
+            let all = try userData.favorites().compactMap(resolver.track)
+            favoriteRefs = Set(all.map(\.ref))
+            favorites = all.filter { !offline.contains($0.ref.rootID) }
             playlists = try userData.playlists()
         } catch {
             message = String(localized: "Không đọc được playlist: \(error.localizedDescription)")
@@ -282,12 +300,50 @@ final class AppModel {
 
     // MARK: - Library
 
+    /// Asks each folder on a server or a share whether it is still there.
+    func checkSources() async {
+        sourceCheckWanted = true
+        guard !checkingSources, let store else { return }
+        checkingSources = true
+        defer { checkingSources = false }
+        while sourceCheckWanted {
+            sourceCheckWanted = false
+            resolveFolders()  // a share that was away at launch may resolve now
+            let roots = ((try? store.roots()) ?? []).filter { $0.cloud == nil && $0.id != Self.documentsID }
+            let urls = urls
+            let gone = await withTaskGroup(of: String?.self) { group in
+                for root in roots {
+                    group.addTask {
+                        let answers: Bool
+                        if let media = root.media {
+                            answers = await SourceProbe.server(media) { try await URLSession.shared.data(for: $0).0 }
+                        } else if let url = urls[root.id] {
+                            answers = await SourceProbe.folder(url)
+                        } else {
+                            answers = false
+                        }
+                        return answers ? nil : root.id
+                    }
+                }
+                var gone: Set<String> = []
+                for await id in group { if let id { gone.insert(id) } }
+                return gone
+            }
+            if gone != offline {
+                offline = gone
+                UserDefaults.standard.set(Array(gone), forKey: Self.offlineKey)
+                await reloadTracks()
+            }
+        }
+    }
+
     /// Cloud folders are listed only when asked: it needs the network and a sign-in.
     func rescan(includingCloud: Bool = false) async {
         guard let store else { return }
         if includingCloud {
             scanCloud = true
             triedTags = []
+            await checkSources()
         }
         // A request during a scan makes the running one go round again.
         scanRequested = true
@@ -310,6 +366,7 @@ final class AppModel {
             var failed: [String] = []
             for folder in folders {
                 if (cloudRoots[folder.id] != nil || mediaRoots[folder.id] != nil) && !withCloud { continue }
+                if offline.contains(folder.id) { continue }
                 guard let url = urls[folder.id] else { failed.append(folder.name); continue }
                 scanStatus = String(localized: "Đang quét \(folder.name)…")
                 do {
@@ -344,11 +401,14 @@ final class AppModel {
     private func reloadTracks() async {
         guard let store else { return }
         let folders = urls
+        let hidden = offline
         let names = Dictionary(uniqueKeysWithValues: self.folders.map { ($0.id, $0.name) })
         do {
             (library, resolver) = try await Task.detached {
                 let tracks = try store.tracks(in: folders)
-                return (LibraryIndex(tracks: tracks), TrackResolver(tracks: tracks, folderNames: names))
+                // Playlists, favourites and the queue keep knowing the hidden tracks.
+                return (LibraryIndex(tracks: tracks.filter { !hidden.contains($0.ref.rootID) }),
+                        TrackResolver(tracks: tracks, folderNames: names))
             }.value
             tracksByID = Dictionary(library.tracks.map { ($0.id, $0) }) { first, _ in first }
             reloadUserData()

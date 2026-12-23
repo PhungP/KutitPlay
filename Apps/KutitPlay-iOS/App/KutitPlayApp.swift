@@ -13,6 +13,7 @@ struct KutitPlayApp: App {
         }
         .onChange(of: phase) { _, phase in
             if phase != .active { Task { await model.saveQueue() } }
+            else { Task { await model.checkSources() } }
         }
     }
 }
