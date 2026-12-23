@@ -54,7 +54,8 @@ struct TrackRow: View {
     var numbered = false
 
     var body: some View {
-        HStack(spacing: 12) {
+        let track = model.latest(self.track)
+        return HStack(spacing: 12) {
             if numbered {
                 Text(track.metadata.trackNumber.map(String.init) ?? "–")
                     .font(.callout.monospacedDigit()).foregroundStyle(Theme.secondary)
@@ -75,6 +76,7 @@ struct TrackRow: View {
             }
         }
         .opacity(track.isReadable ? 1 : 0.4)
+        .onAppear { model.wantTags(for: self.track) }
     }
 
     private func subtitle(_ track: Track) -> String {

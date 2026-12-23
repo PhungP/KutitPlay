@@ -8,7 +8,7 @@ struct NowPlayingView: View {
     /// Set while the slider is dragged; the engine is only asked to seek on release.
     @State private var scrubbing: Double?
 
-    private var track: Track? { model.playback.track }
+    private var track: Track? { model.nowPlaying }
 
     var body: some View {
         NavigationStack {

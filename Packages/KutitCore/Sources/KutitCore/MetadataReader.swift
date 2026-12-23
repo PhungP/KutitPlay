@@ -1,5 +1,6 @@
 import AVFoundation
 import AudioToolbox
+import UniformTypeIdentifiers
 
 public enum MetadataReader {
     public struct Result: Sendable {
@@ -9,6 +10,92 @@ public enum MetadataReader {
         public var isReadable = false
     }
 
+    /// Random access to a file that is not on disk.
+    public struct Bytes: Sendable {
+        let size: Int64
+        /// Up to `count` bytes from `offset`; nil when they cannot be had.
+        let read: @Sendable (_ offset: Int64, _ count: Int) -> Data?
+
+        public init(size: Int64, read: @escaping @Sendable (_ offset: Int64, _ count: Int) -> Data?) {
+            self.size = size
+            self.read = read
+        }
+    }
+
+    /// The same tags as for a local file, reading only the parts that hold them.
+    public static func read(_ bytes: Bytes, fileExtension: String) async -> Result {
+        var result = Result()
+        let box = Unmanaged.passRetained(BytesBox(bytes))
+        defer { box.release() }
+        var audioFile: AudioFileID?
+        let status = AudioFileOpenWithCallbacks(box.toOpaque(), { context, position, count, buffer, actual in
+            let bytes = Unmanaged<BytesBox>.fromOpaque(context).takeUnretainedValue().bytes
+            guard let data = bytes.read(position, Int(count)) else {
+                actual.pointee = 0
+                return kAudioFileUnspecifiedError
+            }
+            data.copyBytes(to: buffer.assumingMemoryBound(to: UInt8.self), count: data.count)
+            actual.pointee = UInt32(data.count)
+            return noErr
+        }, nil, { context in
+            Unmanaged<BytesBox>.fromOpaque(context).takeUnretainedValue().bytes.size
+        }, nil, 0, &audioFile)
+        guard status == noErr, let file = audioFile else { return result }
+        readFormat(file, into: &result)
+        AudioFileClose(file)
+        guard result.isReadable else { return result }
+
+        if fileExtension.lowercased() == "flac" {
+            if let tags = try? FLACTags.read(at: { bytes.read($0, $1) }) { apply(tags, to: &result) }
+        } else {
+            let asset = AVURLAsset(url: URL(string: "kpmeta://file.\(fileExtension.lowercased())")!)
+            let loader = BytesLoader(bytes, type: UTType(filenameExtension: fileExtension)?.identifier)
+            asset.resourceLoader.setDelegate(loader, queue: DispatchQueue(label: "kutit.metadata"))
+            await readAssetTags(asset, into: &result)
+            // The asset holds its delegate weakly.
+            withExtendedLifetime(loader) {}
+        }
+        return result
+    }
+
+    private final class BytesBox {
+        let bytes: Bytes
+        init(_ bytes: Bytes) { self.bytes = bytes }
+    }
+
+    private final class BytesLoader: NSObject, AVAssetResourceLoaderDelegate, Sendable {
+        private let bytes: Bytes
+        private let type: String?
+
+        init(_ bytes: Bytes, type: String?) {
+            self.bytes = bytes
+            self.type = type
+        }
+
+        func resourceLoader(_ resourceLoader: AVAssetResourceLoader,
+                            shouldWaitForLoadingOfRequestedResource request: AVAssetResourceLoadingRequest) -> Bool {
+            if let information = request.contentInformationRequest {
+                information.contentType = type
+                information.contentLength = bytes.size
+                information.isByteRangeAccessSupported = true
+            }
+            if let wanted = request.dataRequest {
+                var offset = wanted.requestedOffset
+                let end = min(bytes.size, wanted.requestedOffset + Int64(wanted.requestedLength))
+                while offset < end && !request.isCancelled {
+                    guard let data = bytes.read(offset, Int(min(end - offset, 65_536))), !data.isEmpty else {
+                        request.finishLoading(with: URLError(.cannotLoadFromNetwork))
+                        return true
+                    }
+                    wanted.respond(with: data)
+                    offset += Int64(data.count)
+                }
+            }
+            request.finishLoading()
+            return true
+        }
+    }
+
     public static func read(_ url: URL) async -> Result {
         var result = Result()
         readFormat(url, into: &result)
@@ -16,7 +103,7 @@ public enum MetadataReader {
         if url.pathExtension.lowercased() == "flac" {
             if let tags = try? FLACTags.read(url) { apply(tags, to: &result) }
         } else {
-            await readAssetTags(url, into: &result)
+            await readAssetTags(AVURLAsset(url: url), into: &result)
         }
         return result
     }
@@ -25,7 +112,10 @@ public enum MetadataReader {
         var ref: AudioFileID?
         guard AudioFileOpenURL(url as CFURL, .readPermission, 0, &ref) == noErr, let file = ref else { return }
         defer { AudioFileClose(file) }
+        readFormat(file, into: &result)
+    }
 
+    private static func readFormat(_ file: AudioFileID, into result: inout Result) {
         var format = AudioStreamBasicDescription()
         var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
         guard AudioFileGetProperty(file, kAudioFilePropertyDataFormat, &size, &format) == noErr,
@@ -62,8 +152,7 @@ public enum MetadataReader {
     }
 
     /// ID3 and MPEG-4 tags.
-    private static func readAssetTags(_ url: URL, into result: inout Result) async {
-        let asset = AVURLAsset(url: url)
+    private static func readAssetTags(_ asset: AVURLAsset, into result: inout Result) async {
         guard let formats = try? await asset.load(.availableMetadataFormats) else { return }
         var items: [AVMetadataItem] = []
         for format in formats {

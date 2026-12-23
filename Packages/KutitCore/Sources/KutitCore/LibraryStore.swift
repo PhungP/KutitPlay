@@ -7,8 +7,11 @@ public struct LibraryRoot: Identifiable, Hashable, Sendable, Codable, FetchableR
     public var id: String
     public var name: String
     public var bookmark: Data?
+    /// Set for a folder in the cloud.
+    public var cloud: CloudFolder?
 
-    public init(id: String = UUID().uuidString, name: String, bookmark: Data?) {
+    public init(id: String = UUID().uuidString, name: String, bookmark: Data?, cloud: CloudFolder? = nil) {
+        self.cloud = cloud
         self.id = id
         self.name = name
         self.bookmark = bookmark
@@ -35,6 +38,8 @@ struct TrackRecord: Codable, FetchableRecord, PersistableRecord {
     var duration: Double?
     var sampleRate: Double?
     var bitDepth: Int?
+    var remoteID: String? = nil
+    var remoteKey: String? = nil
 
     var metadata: TrackMetadata {
         var m = TrackMetadata()
@@ -87,6 +92,13 @@ public struct LibraryStore: Sendable {
                 t.primaryKey(["rootID", "path"])
             }
         }
+        migrator.registerMigration("v2-cloud") { db in
+            try db.alter(table: "root") { $0.add(column: "cloud", .text) }
+            try db.alter(table: "track") { t in
+                t.add(column: "remoteID", .text)
+                t.add(column: "remoteKey", .text)
+            }
+        }
         try migrator.migrate(database)
     }
 
@@ -109,7 +121,10 @@ public struct LibraryStore: Sendable {
         let records = try database.read { try TrackRecord.fetchAll($0) }
         let tracks = records.compactMap { record -> Track? in
             guard let folder = folders[record.rootID], let id = UUID(uuidString: record.id) else { return nil }
-            return Track(id: id, url: folder.appending(path: record.path), metadata: record.metadata,
+            let url = record.remoteID.map {
+                CloudTrackURL.make(base: folder, path: record.path, fileID: $0, resourceKey: record.remoteKey)
+            } ?? folder.appending(path: record.path)
+            return Track(id: id, url: url, metadata: record.metadata,
                          artwork: record.artwork, isReadable: record.readable,
                          ref: TrackRef(rootID: record.rootID, path: record.path))
         }

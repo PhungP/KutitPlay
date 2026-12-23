@@ -54,7 +54,7 @@ struct LibraryView: View {
                 Text("Link Google Drive công khai (bài hoặc thư mục), hoặc link trỏ thẳng tới file nhạc. "
                     + "Nhạc được phát trực tuyến, không lưu vào máy. Thư mục cần API key hoặc đăng nhập.")
             }
-            .refreshable { await model.rescan() }
+            .refreshable { await model.rescan(includingCloud: true) }
             // One importer: SwiftUI does not reliably present two on the same view.
             .fileImporter(isPresented: $importing,
                           allowedContentTypes: picking == .folder ? [.folder] : [.audio],
@@ -75,9 +75,16 @@ struct LibraryView: View {
         }
     }
 
+    private var logo: some View {
+        Image("Logo").resizable().frame(width: 36, height: 36).accessibilityHidden(true)
+    }
+
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            Image("Logo").resizable().frame(width: 32, height: 32).accessibilityHidden(true)
+        // The bare mark: iOS 26 would otherwise put a round glass plate behind it.
+        if #available(iOS 26, *) {
+            ToolbarItem(placement: .topBarLeading) { logo }.sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: .topBarLeading) { logo }
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
             NavigationLink(value: Destination.playlists) {
@@ -89,7 +96,7 @@ struct LibraryView: View {
                 Button("Phát từ link", systemImage: "link") { link = ""; askingLink = true }
                 Button("Google Drive, OneDrive", systemImage: "cloud") { showingCloud = true }
                 Button("Quản lý thư mục", systemImage: "folder") { showingFolders = true }
-                Button("Quét lại", systemImage: "arrow.clockwise") { Task { await model.rescan() } }
+                Button("Quét lại", systemImage: "arrow.clockwise") { Task { await model.rescan(includingCloud: true) } }
                 Button("Tạo file thử", systemImage: "waveform") { model.makeTestTones() }
             }
         }

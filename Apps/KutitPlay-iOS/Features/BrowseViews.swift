@@ -33,6 +33,7 @@ struct AlbumGrid: View {
         }
         .lineLimit(1)
         .accessibilityElement(children: .combine)
+        .onAppear { if let first = album.tracks.first { model.wantTags(for: first) } }
     }
 }
 
@@ -67,11 +68,14 @@ struct GroupList: View {
 struct DestinationView: View {
     let model: AppModel
     let destination: Destination
+    /// What an open album held; reading tags can rename it, and with that its id.
+    @State private var albumTracks: Set<UUID> = []
 
     var body: some View {
         switch destination {
         case .album(let id):
             let album = model.library.albums.first { $0.id == id }
+                ?? model.library.albums.first { $0.tracks.contains { albumTracks.contains($0.id) } }
             VStack(spacing: 0) {
                 if let album {
                     Text([album.displayArtist, album.year.map(String.init)].compactMap { $0 }
@@ -81,6 +85,7 @@ struct DestinationView: View {
                 TrackList(model: model, tracks: album?.tracks ?? [], numbered: album?.title != nil)
             }
             .background(Theme.background)
+            .onAppear { albumTracks = Set(album?.tracks.map(\.id) ?? []) }
             .navigationTitle(album?.displayTitle ?? "")
             .navigationBarTitleDisplayMode(.inline)
         case .artist(let id):
