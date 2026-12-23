@@ -50,6 +50,20 @@ public struct LibraryIndex: Sendable {
         }
     }
 
+    /// What lies directly in one folder of a library root, as the files are arranged.
+    public func folder(rootID: String, path: String) -> (folders: [String], tracks: [Track]) {
+        let prefix = path.isEmpty ? "" : path + "/"
+        var folders: Set<String> = []
+        var files: [Track] = []
+        for track in tracks where track.ref.rootID == rootID && track.ref.path.hasPrefix(prefix) {
+            let rest = track.ref.path.dropFirst(prefix.count)
+            if let slash = rest.firstIndex(of: "/") { folders.insert(String(rest[..<slash])) }
+            else { files.append(track) }
+        }
+        let before: (String, String) -> Bool = { $0.localizedStandardCompare($1) == .orderedAscending }
+        return (folders.sorted(by: before), files.sorted { before($0.ref.path, $1.ref.path) })
+    }
+
     static func searchable(_ text: String) -> String {
         // "đ" is a letter of its own, not a "d" with a mark, so folding leaves it alone.
         text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)

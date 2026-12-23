@@ -13,6 +13,7 @@ Yêu cầu của chủ dự án 22/12/2026: SMB, UPnP/DLNA, hoàn thiện bản 
 
 ## Giới hạn đã biết
 
+- Nguồn trong mạng (máy chủ NAS/UPnP, thư mục SMB thêm qua app Tệp) không trả lời thì nhạc của nó tạm ẩn khỏi thư viện; playlist vẫn giữ. Kiểm tra khi mở app, khi mạng đổi và mỗi 30 giây. Nhạc đám mây không bị ẩn khi mất Internet. Chưa thử với thư mục SMB thật.
 - Link Google Drive không cần đăng nhập dùng địa chỉ tải không thuộc API chính thức, Google có thể đổi. Cách chính thức (Drive API) cần API key.
 - Link **thư mục** Drive cần API key hoặc đăng nhập.
 - Theo yêu cầu 22/12/2026, nhạc đám mây **phát trực tuyến**: đệm trong bộ nhớ, không ghi ra đĩa, cùng đường giải mã với file trên máy (test so từng mẫu WAV, AIFF, ALAC, FLAC).

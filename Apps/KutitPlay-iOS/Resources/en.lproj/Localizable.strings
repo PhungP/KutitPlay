@@ -169,3 +169,7 @@
 "Loa không phát được bài này." = "The speaker could not play this track.";
 "Loa đang được thiết bị khác điều khiển." = "Another device is controlling the speaker.";
 "Mở một bài từ máy chủ NAS/UPnP trước, rồi chọn loa." = "Open a track from a NAS/UPnP server first, then choose a speaker.";
+"Thư mục" = "Folders";
+"Không kết nối được. Nhạc tạm ẩn." = "Not reachable. Its music is hidden for now.";
+"Không kết nối được" = "Not Connected";
+"Nhạc trên NAS và ổ mạng tạm ẩn, sẽ hiện lại khi kết nối được." = "Music on the NAS and network drives is hidden until they can be reached.";

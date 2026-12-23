@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 struct LibraryView: View {
     private enum Picking { case files, folder }
     private enum Section: String, CaseIterable {
-        case albums = "Album", artists = "Nghệ sĩ", tracks = "Bài hát", genres = "Thể loại"
+        case albums = "Album", artists = "Nghệ sĩ", tracks = "Bài hát", genres = "Thể loại", folders = "Thư mục"
     }
 
     @Bindable var model: AppModel
@@ -124,13 +124,18 @@ struct LibraryView: View {
                 case .tracks: TrackList(model: model, tracks: model.library.tracks)
                 case .genres:
                     GroupList(groups: model.library.genres, unknown: String(localized: "Không rõ thể loại")) { .genre($0) }
+                case .folders: FolderList(model: model)
                 }
             }
             .background(Theme.background)
         }
     }
 
-    private var empty: some View {
+    @ViewBuilder private var empty: some View {
+        if !model.offline.isEmpty {
+            ContentUnavailableView("Không kết nối được", systemImage: "wifi.slash",
+                                   description: Text("Nhạc trên NAS và ổ mạng tạm ẩn, sẽ hiện lại khi kết nối được."))
+        } else {
         ContentUnavailableView {
             Label("Chưa có nhạc", systemImage: "music.note")
         } description: {
@@ -139,6 +144,7 @@ struct LibraryView: View {
             Button("Thêm thư mục") { pick(.folder) }
             Button("Nhập file") { pick(.files) }
             Button("Tạo file thử (nhỏ tiếng)") { model.makeTestTones() }
+        }
         }
     }
 

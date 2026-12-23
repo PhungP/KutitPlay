@@ -12,6 +12,8 @@ struct FoldersView: View {
                         Text(folder.name)
                         if !folder.isAvailable {
                             Text("Không truy cập được. Gỡ rồi thêm lại.").font(.caption).foregroundStyle(.orange)
+                        } else if model.offline.contains(folder.id) {
+                            Text("Không kết nối được. Nhạc tạm ẩn.").font(.caption).foregroundStyle(.orange)
                         }
                     }
                     .deleteDisabled(folder.id == "documents")
