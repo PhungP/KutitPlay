@@ -1,4 +1,5 @@
 import Foundation
+import KutitCore
 
 /// Feeds one ring from the current track and, when the sample rate matches, the track after it,
 /// with no frame added or dropped between them. Not thread-safe: the producer side of the ring.
@@ -67,6 +68,10 @@ public final class TrackStream {
     /// the caller must then stop the consumer and `seek` to the current position.
     public func setNext(_ url: URL?) -> Bool {
         next = url
+        // Fetch it ahead, so that it can follow without a gap.
+        if let url, url.isFileURL, !FileAccess.isDownloaded(url) {
+            Task.detached { try? await FileAccess.download(url) }
+        }
         if let appended { return appended.url != url }
         if reachedEnd && url != nil {
             reachedEnd = false
@@ -92,7 +97,8 @@ public final class TrackStream {
             }
             if count > 0 {
                 written += Int64(chunk.withUnsafeBufferPointer { ring.write($0.baseAddress!, count: count) })
-            } else if appended == nil, let next, next.isFileURL, let following = try? PCMDecoder(url: next),
+            } else if appended == nil, let next, next.isFileURL, FileAccess.isDownloaded(next),
+                      let following = try? PCMDecoder(url: next),
                       following.format.sampleRate == format.sampleRate {
                 appended = (next, following, written)
             } else {

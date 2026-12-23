@@ -62,16 +62,16 @@ final class AppModel {
                 at: .applicationSupportDirectory.appending(path: "library.sqlite"))
             store = opened.store
             if opened.recovered {
-                message = "Thư viện bị hỏng và đã được giữ riêng. Hãy thêm lại các thư mục nhạc."
+                message = String(localized: "Thư viện bị hỏng và đã được giữ riêng. Hãy thêm lại các thư mục nhạc.")
             }
             try opened.store.save(LibraryRoot(id: Self.documentsID, name: "Trong app", bookmark: nil))
         } catch {
-            message = "Không mở được thư viện: \(error.localizedDescription)"
+            message = String(localized: "Không mở được thư viện: \(error.localizedDescription)")
         }
         do {
             userData = try UserDataStore(at: .applicationSupportDirectory.appending(path: "userdata.sqlite"))
         } catch {
-            message = "Không đọc được playlist và mục yêu thích. Dữ liệu được giữ nguyên, không ghi đè. "
+            message = String(localized: "Không đọc được playlist và mục yêu thích. Dữ liệu được giữ nguyên, không ghi đè. ")
                 + error.localizedDescription
         }
         media = SystemMediaControls(model: self)
@@ -79,7 +79,10 @@ final class AppModel {
             for await snapshot in await controller.snapshots() {
                 self?.playback = snapshot
                 self?.updateMedia()
-                if let track = snapshot.track { self?.wantTags(for: track) }
+                if let track = snapshot.track {
+                    self?.wantTags(for: track)
+                    if snapshot.state == .playing { self?.readDownloaded(track) }
+                }
                 await self?.saveQueue()
             }
         }
@@ -118,7 +121,7 @@ final class AppModel {
             if restored.complete { canSaveQueue = true }
         } catch {
             canSaveQueue = true  // the unreadable copy has been set aside
-            message = "Không khôi phục được hàng đợi trước đó."
+            message = String(localized: "Không khôi phục được hàng đợi trước đó.")
         }
     }
 
@@ -137,7 +140,7 @@ final class AppModel {
             }
         } catch {
             savedQueue = nil
-            message = "Không lưu được hàng đợi: \(error.localizedDescription)"
+            message = String(localized: "Không lưu được hàng đợi: \(error.localizedDescription)")
         }
     }
 
@@ -159,17 +162,17 @@ final class AppModel {
             favoriteRefs = Set(favorites.map(\.ref))
             playlists = try userData.playlists()
         } catch {
-            message = "Không đọc được playlist: \(error.localizedDescription)"
+            message = String(localized: "Không đọc được playlist: \(error.localizedDescription)")
         }
     }
 
     private func changeUserData(_ change: (UserDataStore) throws -> Void) {
         guard let userData else {
-            message = "Dữ liệu người dùng đang không đọc được nên không thể thay đổi."
+            message = String(localized: "Dữ liệu người dùng đang không đọc được nên không thể thay đổi.")
             return
         }
         do { try change(userData) }
-        catch { message = "Không lưu được: \(error.localizedDescription)" }
+        catch { message = String(localized: "Không lưu được: \(error.localizedDescription)") }
         reloadUserData()
     }
 
@@ -215,12 +218,13 @@ final class AppModel {
                 return Folder(id: root.id, name: root.name, isAvailable: urls[root.id] != nil)
             }
         } catch {
-            message = "Không đọc được danh sách thư mục: \(error.localizedDescription)"
+            message = String(localized: "Không đọc được danh sách thư mục: \(error.localizedDescription)")
         }
     }
 
     private func resolve(_ root: LibraryRoot) -> URL? {
         if let cloud = root.cloud { return CloudTrackURL.base(cloud.provider, rootID: root.id) }
+        if root.media != nil { return MediaTrackURL.base(rootID: root.id) }
         guard let bookmark = root.bookmark else { return documents }
         var stale = false
         guard let url = try? URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &stale),
@@ -235,7 +239,7 @@ final class AppModel {
     func addFolder(_ url: URL) {
         guard let store else { return }
         guard url.startAccessingSecurityScopedResource() else {
-            message = "Không được phép đọc thư mục này."
+            message = String(localized: "Không được phép đọc thư mục này.")
             return
         }
         let path = url.standardizedFileURL.path
@@ -245,7 +249,7 @@ final class AppModel {
         }
         guard !overlaps else {
             url.stopAccessingSecurityScopedResource()
-            message = "Thư mục này trùng với một thư mục đã có."
+            message = String(localized: "Thư mục này trùng với một thư mục đã có.")
             return
         }
         do {
@@ -254,7 +258,7 @@ final class AppModel {
             urls[root.id] = url
         } catch {
             url.stopAccessingSecurityScopedResource()
-            message = "Không thêm được thư mục: \(error.localizedDescription)"
+            message = String(localized: "Không thêm được thư mục: \(error.localizedDescription)")
             return
         }
         resolveFolders()
@@ -267,7 +271,7 @@ final class AppModel {
             try store.remove(rootID: id)
             urls.removeValue(forKey: id)?.stopAccessingSecurityScopedResource()
         } catch {
-            message = "Không gỡ được thư mục: \(error.localizedDescription)"
+            message = String(localized: "Không gỡ được thư mục: \(error.localizedDescription)")
         }
         resolveFolders()
         Task { await reloadTracks() }
@@ -296,24 +300,31 @@ final class AppModel {
             resolveFolders()
             let cloudRoots = Dictionary(uniqueKeysWithValues: ((try? store.roots()) ?? [])
                 .compactMap { root in root.cloud.map { (root.id, $0) } })
+            let mediaRoots = Dictionary(uniqueKeysWithValues: ((try? store.roots()) ?? [])
+                .compactMap { root in root.media.map { (root.id, $0) } })
             let withCloud = scanCloud
             scanCloud = false
             var failed: [String] = []
             for folder in folders {
-                if cloudRoots[folder.id] != nil && !withCloud { continue }
+                if (cloudRoots[folder.id] != nil || mediaRoots[folder.id] != nil) && !withCloud { continue }
                 guard let url = urls[folder.id] else { failed.append(folder.name); continue }
-                scanStatus = "Đang quét \(folder.name)…"
+                scanStatus = String(localized: "Đang quét \(folder.name)…")
                 do {
                     let name = folder.name
                     let progress: @Sendable (Int, Int) -> Void = { [weak self] done, total in
                         Task { @MainActor in
-                            if self?.scanning == true { self?.scanStatus = "Đang quét \(name): \(done)/\(total)" }
+                            if self?.scanning == true { self?.scanStatus = String(localized: "Đang quét \(name): \(done)/\(total)") }
                         }
                     }
                     if let cloudFolder = cloudRoots[folder.id] {
                         let cloudScanner = CloudScanner(store: store, artwork: artwork,
                                                         access: streams.access(cloudFolder.provider))
                         _ = try await cloudScanner.scan(rootID: folder.id, folder: cloudFolder, progress: progress)
+                    } else if let mediaFolder = mediaRoots[folder.id] {
+                        let server = MediaServer(name: folder.name, control: mediaFolder.control)
+                        let mediaScanner = MediaScanner(store: store, artwork: artwork,
+                                                        access: CloudStreams.access(server))
+                        _ = try await mediaScanner.scan(rootID: folder.id, folder: mediaFolder, progress: progress)
                     } else {
                         _ = try await scanner.scan(rootID: folder.id, folder: url, progress: progress)
                     }
@@ -323,7 +334,7 @@ final class AppModel {
                 }
                 await reloadTracks()
             }
-            if !failed.isEmpty { message = "Không quét được: \(failed.joined(separator: ", "))" }
+            if !failed.isEmpty { message = String(localized: "Không quét được: \(failed.joined(separator: ", "))") }
         }
     }
 
@@ -340,7 +351,7 @@ final class AppModel {
             reloadUserData()
             updateMedia()
         } catch {
-            message = "Không đọc được thư viện: \(error.localizedDescription)"
+            message = String(localized: "Không đọc được thư viện: \(error.localizedDescription)")
         }
     }
 
@@ -355,7 +366,7 @@ final class AppModel {
                     defer { if scoped { source.stopAccessingSecurityScopedResource() } }
                     let target = documents.appending(path: source.lastPathComponent)
                     if FileManager.default.fileExists(atPath: target.path) {
-                        failed.append("\(source.lastPathComponent) (đã có file cùng tên)")
+                        failed.append(String(localized: "\(source.lastPathComponent) (đã có file cùng tên)"))
                         continue
                     }
                     do { try Self.coordinatedCopy(source, to: target) }
@@ -363,7 +374,7 @@ final class AppModel {
                 }
                 return failed
             }.value
-            if !failed.isEmpty { message = "Không nhập được: \(failed.joined(separator: ", "))" }
+            if !failed.isEmpty { message = String(localized: "Không nhập được: \(failed.joined(separator: ", "))") }
             await rescan()
         }
     }
@@ -408,20 +419,54 @@ final class AppModel {
         command { await $0.start(tracks, at: index) }
     }
 
+    /// Streams songs of a media server on the local network.
+    func playMedia(_ item: MediaItem, among items: [MediaItem]) {
+        let tracks = items.compactMap { song -> Track? in
+            guard let url = song.url else { return nil }
+            var metadata = TrackMetadata()
+            (metadata.title, metadata.artist, metadata.album) = (song.title, song.artist, song.album)
+            (metadata.trackNumber, metadata.duration) = (song.trackNumber, song.duration)
+            let name = song.title.replacingOccurrences(of: "/", with: "-") + "." + song.fileExtension
+            return streams.track(fileName: name, metadata: metadata) { URLRequest(url: url) }
+        }
+        guard let index = items.firstIndex(of: item), tracks.indices.contains(index) else { return }
+        command { await $0.start(tracks, at: index) }
+    }
+
+    /// Keeps a media server's folder in the library, from what the server says about its songs.
+    func addToLibrary(folder: String, named name: String, of server: MediaServer) {
+        guard let store else { return }
+        let added = MediaFolder(control: server.control, folderID: folder)
+        do {
+            if try store.roots().contains(where: { $0.media == added }) {
+                message = String(localized: "Thư mục này đã có trong thư viện. Đang quét lại.")
+            } else {
+                let title = name == server.name ? name : "\(name) (\(server.name))"
+                try store.save(LibraryRoot(name: title, bookmark: nil, media: added))
+                message = String(localized: "Đang thêm vào thư viện. Giữ app mở đến khi quét xong.")
+            }
+        } catch {
+            message = String(localized: "Không thêm được thư mục: \(error.localizedDescription)")
+            return
+        }
+        resolveFolders()
+        Task { await rescan(includingCloud: true) }
+    }
+
     /// Keeps a cloud folder in the library: its tags and covers are read, its audio stays in the cloud.
     func addToLibrary(_ folder: CloudItem, from provider: CloudProvider) {
         guard let store else { return }
         let added = CloudFolder(provider: provider, folderID: folder.id, resourceKey: folder.resourceKey)
         do {
             if try store.roots().contains(where: { $0.cloud?.provider == provider && $0.cloud?.folderID == folder.id }) {
-                message = "Thư mục này đã có trong thư viện. Đang quét lại."
+                message = String(localized: "Thư mục này đã có trong thư viện. Đang quét lại.")
             } else {
                 let name = folder.name == provider.name ? provider.name : "\(folder.name) (\(provider.name))"
                 try store.save(LibraryRoot(name: name, bookmark: nil, cloud: added))
-                message = "Đang liệt kê thư mục. Tên bài, ảnh bìa được đọc dần khi bạn xem hoặc phát."
+                message = String(localized: "Đang liệt kê thư mục. Tên bài, ảnh bìa được đọc dần khi bạn xem hoặc phát.")
             }
         } catch {
-            message = "Không thêm được thư mục: \(error.localizedDescription)"
+            message = String(localized: "Không thêm được thư mục: \(error.localizedDescription)")
             return
         }
         resolveFolders()
@@ -443,6 +488,15 @@ final class AppModel {
         guard !readingTags else { return }
         readingTags = true
         Task { await readWantedTags() }
+    }
+
+    /// A file from the Files app that was listed before it was downloaded now has its tags
+    /// within reach: scan again to read them.
+    private func readDownloaded(_ track: Track) {
+        let track = latest(track)
+        guard track.url.isFileURL, track.metadata.sampleRate == nil, triedTags.insert(track.id).inserted
+        else { return }
+        Task { await rescan() }
     }
 
     /// One file at a time, the most recently shown first.
@@ -475,10 +529,10 @@ final class AppModel {
         do {
             url = try RemoteLink.downloadURL(from: text)
         } catch {
-            message = "Link không hợp lệ. Cần link bắt đầu bằng https://"
+            message = String(localized: "Link không hợp lệ. Cần link bắt đầu bằng https://")
             return
         }
-        cloudStatus = "Đang mở link…"
+        cloudStatus = String(localized: "Đang mở link…")
         Task {
             defer { cloudStatus = nil }
             do {
@@ -486,13 +540,12 @@ final class AppModel {
                 if var file = RemoteLink.driveFile(from: text),
                    let name = try? await cloud.name(ofDriveFile: file) {
                     file = CloudItem(id: file.id, name: name, isFolder: false, resourceKey: file.resourceKey)
-                    guard isAudio(name) else { message = "Link này không phải file nhạc."; return }
+                    guard isAudio(name) else { message = String(localized: "Link này không phải file nhạc."); return }
                     playCloud(file, among: [file], from: .googleDrive)
                     return
                 }
                 guard let name = try await CloudStreams.fileName(of: url), isAudio(name) else {
-                    message = "Link không trả về file nhạc phát được. Kiểm tra quyền chia sẻ, "
-                        + "hoặc đăng nhập Google Drive nếu file chỉ chia sẻ riêng cho bạn."
+                    message = String(localized: "Link không trả về file nhạc phát được. Kiểm tra quyền chia sẻ, hoặc đăng nhập Google Drive nếu file chỉ chia sẻ riêng cho bạn.")
                     return
                 }
                 let track = streams.track(fileName: CloudItem(id: "", name: name, isFolder: false).fileName) {
@@ -500,7 +553,7 @@ final class AppModel {
                 }
                 command { await $0.start([track], at: 0) }
             } catch {
-                message = "Không mở được link: \(error.localizedDescription)"
+                message = String(localized: "Không mở được link: \(error.localizedDescription)")
             }
         }
     }
@@ -513,7 +566,7 @@ final class AppModel {
         do {
             try TestTones.write(to: documents)
         } catch {
-            message = "Không tạo được file thử: \(error.localizedDescription)"
+            message = String(localized: "Không tạo được file thử: \(error.localizedDescription)")
         }
         Task { await rescan() }
     }
@@ -525,7 +578,7 @@ final class AppModel {
 
     func play(at index: Int, in list: [Track]) {
         guard list.indices.contains(index), list[index].isReadable else {
-            message = "Không đọc được file này."
+            message = String(localized: "Không đọc được file này.")
             return
         }
         let playable = list.filter(\.isReadable)

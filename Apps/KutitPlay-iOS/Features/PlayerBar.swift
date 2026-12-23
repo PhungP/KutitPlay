@@ -17,8 +17,8 @@ struct PlayerBar: View {
                 Button { showingNowPlaying = true } label: { summary }
                     .buttonStyle(.plain)
                     .accessibilityHint("Mở màn hình đang phát")
-                Button(model.playback.state == .playing ? "Tạm dừng" : "Phát",
-                       systemImage: model.playback.state == .playing ? "pause.fill" : "play.fill") {
+                Button(model.playback.wantsToPlay ? String(localized: "Tạm dừng") : String(localized: "Phát"),
+                       systemImage: model.playback.wantsToPlay ? "pause.fill" : "play.fill") {
                     model.command { await $0.toggle() }
                 }
                 Button("Bài sau", systemImage: "forward.fill") { model.command { await $0.next() } }
@@ -52,10 +52,11 @@ extension PlaybackSnapshot {
     /// Why nothing is playing, when the user did not ask for that.
     var problem: String? {
         if case .failed(let message) = state { return message }
+        if state == .loading { return String(localized: "Đang tải file về máy…") }
         return switch pauseReason {
-        case .routeChanged: "Đã dừng vì đầu ra thay đổi"
-        case .interrupted: "Đã dừng vì bị ngắt"
-        case .servicesReset: "Đã dừng vì hệ thống âm thanh khởi động lại"
+        case .routeChanged: String(localized: "Đã dừng vì đầu ra thay đổi")
+        case .interrupted: String(localized: "Đã dừng vì bị ngắt")
+        case .servicesReset: String(localized: "Đã dừng vì hệ thống âm thanh khởi động lại")
         case nil: nil
         }
     }

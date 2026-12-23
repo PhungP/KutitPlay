@@ -21,15 +21,16 @@ final class CloudStreams: Sendable {
     private static let session = URLSession(configuration: .ephemeral)
 
     /// A track that streams `fileName` from wherever `request` points.
-    func track(fileName: String, request: @escaping Request) -> Track {
+    func track(fileName: String, metadata known: TrackMetadata = TrackMetadata(),
+               request: @escaping Request) -> Track {
         var parts = URLComponents()
         parts.scheme = Self.scheme
         parts.host = "stream"
         parts.path = "/\(UUID().uuidString)/\(fileName)"
         let url = parts.url!
         requests.withLock { $0[url] = request }
-        var metadata = TrackMetadata()
-        metadata.title = (fileName as NSString).deletingPathExtension
+        var metadata = known
+        metadata.title = metadata.title ?? (fileName as NSString).deletingPathExtension
         return Track(url: url, metadata: metadata, ref: TrackRef(rootID: Self.rootID, path: url.absoluteString))
     }
 
@@ -39,13 +40,36 @@ final class CloudStreams: Sendable {
         if let (provider, item) = CloudTrackURL.parse(url) {
             // A library track: its address says everything needed to fetch it.
             request = { [cloud] in try await cloud.contentRequest(provider, item) }
+        } else if let resource = MediaTrackURL.resource(url) {
+            request = { URLRequest(url: resource) }
         } else if let registered = requests.withLock({ $0[url] }) {
             request = registered
         } else {
-            throw ChunkedSource.Failure(reason: "Mở lại bài này từ link")
+            throw ChunkedSource.Failure(reason: String(localized: "Mở lại bài này từ link"))
         }
         let source = try ChunkedSource { Self.fetch(request, offset: $0, length: $1, done: $2) }
         return try PCMDecoder(source: source, fileExtension: url.pathExtension)
+    }
+
+    /// How the library scanner reaches a media server.
+    static func access(_ server: MediaServer) -> MediaScanner.Access {
+        MediaScanner.Access(
+            list: { try await mediaItems(server, folder: $0) },
+            data: { try await session.data(for: URLRequest(url: $0, timeoutInterval: 15)).0 })
+    }
+
+    /// Everything directly inside a server's folder.
+    static func mediaItems(_ server: MediaServer, folder: String) async throws -> [MediaItem] {
+        var items: [MediaItem] = []
+        var start = 0
+        while true {
+            let request = UPnP.browseRequest(server, folder: folder, start: start)
+            let page = try UPnP.page(try await session.data(for: request).0)
+            items += page.items
+            start += page.count
+            // Some servers do not say how many there are: stop at an empty page, or at a sane size.
+            if page.count == 0 || start >= 5000 || (page.total > 0 && start >= page.total) { return items }
+        }
     }
 
     /// How the library scanner reaches a provider.
@@ -70,7 +94,7 @@ final class CloudStreams: Sendable {
                 let request = try await cloud.contentRequest(provider, item)
                 let (data, response) = try await Self.session.data(for: request)
                 guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-                    throw ChunkedSource.Failure(reason: "Không tải được ảnh bìa")
+                    throw ChunkedSource.Failure(reason: String(localized: "Không tải được ảnh bìa"))
                 }
                 return data
             })
@@ -105,7 +129,7 @@ final class CloudStreams: Sendable {
             }
             let status = http?.statusCode ?? 0
             done(.failure(ChunkedSource.Failure(reason: status == 200
-                ? "Máy chủ không hỗ trợ phát trực tuyến" : "Máy chủ báo lỗi \(status)")))
+                ? String(localized: "Máy chủ không hỗ trợ phát trực tuyến") : String(localized: "Máy chủ báo lỗi \(status)"))))
         }
     }
 

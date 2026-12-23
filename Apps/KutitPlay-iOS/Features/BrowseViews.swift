@@ -2,8 +2,8 @@ import KutitCore
 import SwiftUI
 
 extension Album {
-    var displayTitle: String { title ?? "Không rõ album" }
-    var displayArtist: String { artist ?? (isCompilation ? "Nhiều nghệ sĩ" : "Không rõ nghệ sĩ") }
+    var displayTitle: String { title ?? String(localized: "Không rõ album") }
+    var displayArtist: String { artist ?? (isCompilation ? String(localized: "Nhiều nghệ sĩ") : String(localized: "Không rõ nghệ sĩ")) }
 }
 
 struct AlbumGrid: View {
@@ -89,9 +89,9 @@ struct DestinationView: View {
             .navigationTitle(album?.displayTitle ?? "")
             .navigationBarTitleDisplayMode(.inline)
         case .artist(let id):
-            group(model.library.artists, id, unknown: "Không rõ nghệ sĩ")
+            group(model.library.artists, id, unknown: String(localized: "Không rõ nghệ sĩ"))
         case .genre(let id):
-            group(model.library.genres, id, unknown: "Không rõ thể loại")
+            group(model.library.genres, id, unknown: String(localized: "Không rõ thể loại"))
         case .playlists:
             PlaylistsView(model: model)
         case .favorites:

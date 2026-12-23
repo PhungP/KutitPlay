@@ -32,6 +32,7 @@ public struct LibraryScanner: Sendable {
         let url: URL
         let size: Int64
         let modified: Double
+        let isDownloaded: Bool
     }
 
     public func scan(rootID: String, folder: URL,
@@ -48,7 +49,23 @@ public struct LibraryScanner: Sendable {
         for (index, file) in files.enumerated() {
             try Task.checkCancellation()
             let old = existing.removeValue(forKey: file.path)
-            if let old, old.size == file.size, old.modified == file.modified { continue }
+            if let old, old.size == file.size, old.modified == file.modified,
+               // Listed before it was downloaded: read it now that it is here.
+               !(old.readable && old.sampleRate == nil && file.isDownloaded) { continue }
+
+            // Reading would download it. The folder stands in for the album until it arrives.
+            if !file.isDownloaded {
+                if let old, old.sampleRate != nil { continue }
+                let parent = (file.path as NSString).deletingLastPathComponent
+                batch.append(TrackRecord(
+                    rootID: rootID, path: file.path, id: old?.id ?? UUID().uuidString, size: file.size,
+                    modified: file.modified, readable: true, artwork: nil, title: nil, artist: nil,
+                    albumArtist: nil, album: parent.isEmpty ? nil : (parent as NSString).lastPathComponent,
+                    genre: nil, year: nil, trackNumber: nil, discNumber: nil, duration: nil, sampleRate: nil,
+                    bitDepth: nil))
+                if old == nil { result.added += 1 } else { result.updated += 1 }
+                continue
+            }
 
             let read = await MetadataReader.read(file.url)
             var cover = read.picture.flatMap(artwork.save)
@@ -95,6 +112,7 @@ public struct LibraryScanner: Sendable {
     private func folderCover(_ folder: URL) -> String? {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         guard let name = names.first(where: { Self.coverNames.contains($0.lowercased()) }),
+              FileAccess.isDownloaded(folder.appending(path: name)),
               let data = try? Data(contentsOf: folder.appending(path: name)) else { return nil }
         return artwork.save(data)
     }
@@ -109,7 +127,13 @@ public struct LibraryScanner: Sendable {
         }
         var files: [File] = []
         while let path = walker.nextObject() as? String {
-            let name = (path as NSString).lastPathComponent
+            var path = path
+            var name = (path as NSString).lastPathComponent
+            // ".song.flac.icloud" stands for "song.flac".
+            if name.hasPrefix(".") && name.hasSuffix(".icloud") {
+                name = String(name.dropFirst().dropLast(".icloud".count))
+                path = ((path as NSString).deletingLastPathComponent as NSString).appendingPathComponent(name)
+            }
             if name.hasPrefix(".") {
                 if walker.fileAttributes?[.type] as? FileAttributeType == .typeDirectory { walker.skipDescendants() }
                 continue
@@ -120,10 +144,15 @@ public struct LibraryScanner: Sendable {
                 if (try? FileManager.default.contentsOfDirectory(atPath: url.path)) == nil { failed = true }
                 continue
             }
-            guard audioExtensions.contains(url.pathExtension.lowercased()),
-                  let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true else { continue }
-            files.append(File(path: path, url: url, size: Int64(values.fileSize ?? 0),
-                              modified: values.contentModificationDate?.timeIntervalSince1970 ?? 0))
+            guard audioExtensions.contains(url.pathExtension.lowercased()) else { continue }
+            let values = try? url.resourceValues(forKeys: Set(keys))
+            if values?.isRegularFile == true {
+                files.append(File(path: path, url: url, size: Int64(values?.fileSize ?? 0),
+                                  modified: values?.contentModificationDate?.timeIntervalSince1970 ?? 0,
+                                  isDownloaded: FileAccess.isDownloaded(url)))
+            } else if FileManager.default.fileExists(atPath: FileAccess.placeholder(url).path) {
+                files.append(File(path: path, url: url, size: 0, modified: 0, isDownloaded: false))
+            }
         }
         if failed { throw ScanError.folderUnavailable }
         return files.sorted { $0.path < $1.path }

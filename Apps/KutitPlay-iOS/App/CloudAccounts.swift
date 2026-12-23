@@ -40,7 +40,7 @@ final class CloudAccounts {
     /// Opens the provider's own page; the app never sees the password.
     func signIn(_ provider: CloudProvider) async throws {
         let client = credentials[provider] ?? CloudCredentials()
-        guard !client.clientID.isEmpty else { throw CloudError.signIn("chưa nhập Client ID") }
+        guard !client.clientID.isEmpty else { throw CloudError.signIn(String(localized: "chưa nhập Client ID")) }
         let state = UUID().uuidString
         let verifier = UUID().uuidString + UUID().uuidString
         let url = try CloudAPI.authorizationURL(provider, client, state: state, verifier: verifier)
@@ -50,7 +50,7 @@ final class CloudAccounts {
                                                      completionHandler: Self.completion(continuation))
             session.presentationContextProvider = anchor
             self.session = session
-            if !session.start() { continuation.resume(throwing: CloudError.signIn("không mở được trang đăng nhập")) }
+            if !session.start() { continuation.resume(throwing: CloudError.signIn(String(localized: "không mở được trang đăng nhập"))) }
         }
         let code = try CloudAPI.code(from: callback, state: state)
         let data = try await Self.send(CloudAPI.tokenRequest(provider, client, code: code, verifier: verifier))
@@ -63,7 +63,7 @@ final class CloudAccounts {
     ) -> @Sendable (URL?, Error?) -> Void {
         { url, error in
             if let url { continuation.resume(returning: url) }
-            else { continuation.resume(throwing: error ?? CloudError.signIn("đã huỷ")) }
+            else { continuation.resume(throwing: error ?? CloudError.signIn(String(localized: "đã huỷ"))) }
         }
     }
 
@@ -71,12 +71,12 @@ final class CloudAccounts {
     func auth(for provider: CloudProvider) async throws -> CloudAuth {
         guard var token = tokens[provider] else {
             if provider == .googleDrive, let key = credentials[provider]?.apiKey, !key.isEmpty { return .apiKey(key) }
-            throw CloudError.signIn("hãy đăng nhập \(provider.name) trước")
+            throw CloudError.signIn(String(localized: "hãy đăng nhập \(provider.name) trước"))
         }
         if token.expires < .now.addingTimeInterval(60) {
             guard let refresh = token.refreshToken, let client = credentials[provider] else {
                 signOut(provider)
-                throw CloudError.signIn("phiên đã hết hạn, hãy đăng nhập lại")
+                throw CloudError.signIn(String(localized: "phiên đã hết hạn, hãy đăng nhập lại"))
             }
             let data = try await Self.send(CloudAPI.refreshRequest(provider, client, refreshToken: refresh))
             token = try CloudAPI.token(from: data, now: .now, previous: refresh)
@@ -161,7 +161,7 @@ private enum Keychain {
         // Stays on this device: not in backups restored elsewhere.
         item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         let status = SecItemAdd(item as CFDictionary, nil)
-        guard status == errSecSuccess else { throw CloudError.signIn("không lưu được vào Keychain (\(status))") }
+        guard status == errSecSuccess else { throw CloudError.signIn(String(localized: "không lưu được vào Keychain (\(status))")) }
     }
 
     static func delete(_ account: String) {

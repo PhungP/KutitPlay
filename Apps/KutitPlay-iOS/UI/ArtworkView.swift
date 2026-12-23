@@ -6,7 +6,7 @@ struct ArtworkView: View {
     let side: CGFloat
     @State private var image: UIImage?
 
-    private static let cache = NSCache<NSURL, UIImage>()
+    private static let cache = NSCache<NSString, UIImage>()
 
     var body: some View {
         Group {
@@ -20,16 +20,18 @@ struct ArtworkView: View {
         .background(Theme.surfaceRaised)
         .clipShape(RoundedRectangle(cornerRadius: 6))
         .accessibilityHidden(true)
-        .task(id: url) { image = await load() }
+        .task(id: "\(Int(side)) \(url?.path ?? "")") { image = await load() }
     }
 
     private func load() async -> UIImage? {
         guard let url else { return nil }
-        if let cached = Self.cache.object(forKey: url as NSURL) { return cached }
         let pixels = side * 3
+        // By size too: a small copy made for a list must not be stretched over a whole screen.
+        let key = "\(Int(pixels)) \(url.path)" as NSString
+        if let cached = Self.cache.object(forKey: key) { return cached }
         let loaded = await UIImage(contentsOfFile: url.path)?
             .byPreparingThumbnail(ofSize: CGSize(width: pixels, height: pixels))
-        if let loaded { Self.cache.setObject(loaded, forKey: url as NSURL) }
+        if let loaded { Self.cache.setObject(loaded, forKey: key) }
         return loaded
     }
 }

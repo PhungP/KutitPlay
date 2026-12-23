@@ -71,10 +71,10 @@ public enum CloudError: Error, Equatable, LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .invalidClientID: "Client ID Google phải có đuôi .apps.googleusercontent.com"
-        case .signIn(let reason): "Đăng nhập không thành công: \(reason)"
-        case .server(let status, let message): "Máy chủ báo lỗi \(status): \(message)"
-        case .badResponse: "Máy chủ trả về dữ liệu không đọc được"
+        case .invalidClientID: String(localized: "Client ID Google phải có đuôi .apps.googleusercontent.com")
+        case .signIn(let reason): String(localized: "Đăng nhập không thành công: \(reason)")
+        case .server(let status, let message): String(localized: "Máy chủ báo lỗi \(status): \(message)")
+        case .badResponse: String(localized: "Máy chủ trả về dữ liệu không đọc được")
         }
     }
 }
@@ -129,7 +129,7 @@ public enum CloudAPI {
         let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
         func value(_ name: String) -> String? { items.first { $0.name == name }?.value }
         if let error = value("error") { throw CloudError.signIn(error) }
-        guard value("state") == state, let code = value("code") else { throw CloudError.signIn("phản hồi không hợp lệ") }
+        guard value("state") == state, let code = value("code") else { throw CloudError.signIn(String(localized: "phản hồi không hợp lệ")) }
         return code
     }
 

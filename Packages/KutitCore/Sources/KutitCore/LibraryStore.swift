@@ -9,8 +9,12 @@ public struct LibraryRoot: Identifiable, Hashable, Sendable, Codable, FetchableR
     public var bookmark: Data?
     /// Set for a folder in the cloud.
     public var cloud: CloudFolder?
+    /// Set for a folder of a media server.
+    public var media: MediaFolder?
 
-    public init(id: String = UUID().uuidString, name: String, bookmark: Data?, cloud: CloudFolder? = nil) {
+    public init(id: String = UUID().uuidString, name: String, bookmark: Data?, cloud: CloudFolder? = nil,
+                media: MediaFolder? = nil) {
+        self.media = media
         self.cloud = cloud
         self.id = id
         self.name = name
@@ -98,6 +102,12 @@ public struct LibraryStore: Sendable {
                 t.add(column: "remoteID", .text)
                 t.add(column: "remoteKey", .text)
             }
+        }
+        migrator.registerMigration("v3-media") { db in
+            try db.alter(table: "root") { $0.add(column: "media", .text) }
+            // Covers are kept larger now: have them read again.
+            try db.execute(sql: "UPDATE track SET modified = -1 WHERE remoteID IS NULL AND artwork IS NOT NULL")
+            try db.execute(sql: "UPDATE track SET sampleRate = NULL WHERE remoteID IS NOT NULL AND artwork IS NOT NULL")
         }
         try migrator.migrate(database)
     }
