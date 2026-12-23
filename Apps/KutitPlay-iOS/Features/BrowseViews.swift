@@ -123,11 +123,15 @@ struct FolderList: View {
 
     var body: some View {
         let used = Set(model.library.tracks.map(\.ref.rootID))
-        List(model.folders.filter { used.contains($0.id) }) { folder in
-            NavigationLink(value: Destination.folder(rootID: folder.id, path: "")) {
-                Label(folder.name, systemImage: "folder").foregroundStyle(Theme.text)
+        List {
+            ForEach(model.folders.filter { used.contains($0.id) }) { folder in
+                NavigationLink(value: Destination.folder(rootID: folder.id, path: "")) {
+                    Label(folder.name, systemImage: "folder").foregroundStyle(Theme.text)
+                }
+                .listRowBackground(Theme.surface)
             }
-            .listRowBackground(Theme.surface)
+            // All of them here: a root with everything in it hidden is not listed above.
+            HiddenRows(model: model, folders: model.hiddenFolders)
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -144,7 +148,9 @@ private struct FolderBrowser: View {
         let inside = model.library.folder(rootID: rootID, path: path)
         TrackList(model: model, tracks: inside.tracks, subfolders: inside.folders.map { name in
             (name, .folder(rootID: rootID, path: path.isEmpty ? name : "\(path)/\(name)"))
-        })
+        }, hideFolder: { name in
+            model.hide(name, at: path.isEmpty ? name : "\(path)/\(name)", rootID: rootID)
+        }, hidden: model.hidden(in: path, rootID: rootID))
         .navigationTitle(path.isEmpty ? model.folders.first { $0.id == rootID }?.name ?? ""
                                       : (path as NSString).lastPathComponent)
         .navigationBarTitleDisplayMode(.inline)

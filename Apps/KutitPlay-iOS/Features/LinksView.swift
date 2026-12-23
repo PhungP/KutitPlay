@@ -26,11 +26,32 @@ struct SavedLink: Codable, Identifiable, Equatable {
     }
 }
 
+/// A folder or file the user keeps out of the library.
+struct HiddenFolder: Codable, Identifiable, Equatable {
+    /// See `HiddenPaths.key`.
+    let key: String
+    let name: String
+
+    var id: String { key }
+
+    private static let defaultsKey = "hiddenFolders"
+
+    static func load() -> [HiddenFolder] {
+        UserDefaults.standard.data(forKey: defaultsKey)
+            .flatMap { try? JSONDecoder().decode([HiddenFolder].self, from: $0) } ?? []
+    }
+
+    static func store(_ folders: [HiddenFolder]) {
+        UserDefaults.standard.set(try? JSONEncoder().encode(folders), forKey: defaultsKey)
+    }
+}
+
 /// Paste a link to play it or keep it; kept links can be opened again.
 struct LinksView: View {
     @Bindable var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
+    @State private var removing: SavedLink?
 
     var body: some View {
         NavigationStack {
@@ -49,7 +70,6 @@ struct LinksView: View {
                 if !model.links.isEmpty {
                     Section("Link đã lưu") {
                         ForEach(model.links) { link in row(link) }
-                            .onDelete { offsets in offsets.map { model.links[$0] }.forEach(model.removeLink) }
                     }
                 }
                 if let status = model.cloudStatus {
@@ -57,6 +77,13 @@ struct LinksView: View {
                 }
             }
             .scrollContentBackground(.hidden)
+            .confirmationDialog("Xoá link này?", isPresented: Binding(get: { removing != nil },
+                                                                     set: { if !$0 { removing = nil } }),
+                                titleVisibility: .visible, presenting: removing) { link in
+                Button("Xoá", role: .destructive) { model.removeLink(link) }
+            } message: { _ in
+                Text("Nhạc đã thêm từ link này cũng được gỡ khỏi thư viện. File trên Google Drive không bị xoá.")
+            }
             .background(Theme.background)
             .navigationTitle("Phát từ link")
             .navigationBarTitleDisplayMode(.inline)
@@ -87,8 +114,11 @@ struct LinksView: View {
                 }
                 .labelStyle(.iconOnly).font(.title2).disabled(added)
             }
+            Button("Xoá", systemImage: "trash", role: .destructive) { removing = link }
+                .labelStyle(.iconOnly).font(.title3)
         }
         .buttonStyle(.borderless)
+        .swipeActions { Button("Xoá", systemImage: "trash") { removing = link }.tint(.red) }
     }
 
     private func open(_ link: String) {

@@ -22,6 +22,17 @@ struct FoldersView: View {
                 .onDelete { offsets in
                     offsets.map { model.folders[$0].id }.forEach(model.removeFolder)
                 }
+                if !model.hiddenFolders.isEmpty {
+                    Section("Thư mục đang ẩn") {
+                        ForEach(model.hiddenFolders) { folder in
+                            HStack {
+                                Text(folder.name)
+                                Spacer()
+                                Button("Hiện lại") { model.unhide(folder) }.buttonStyle(.borderless)
+                            }
+                        }
+                    }
+                }
             }
             .navigationTitle("Nguồn nhạc")
             .safeAreaInset(edge: .bottom) {
@@ -29,6 +40,32 @@ struct FoldersView: View {
                     .font(.caption).foregroundStyle(Theme.secondary).padding()
             }
             .toolbar { Button("Xong") { dismiss() } }
+        }
+    }
+}
+
+/// A row that opens to show what was hidden, each with a way to bring it back.
+struct HiddenRows: View {
+    let model: AppModel
+    let folders: [HiddenFolder]
+    @State private var open = false
+
+    var body: some View {
+        if !folders.isEmpty {
+            Button(open ? String(localized: "Thu gọn mục đã ẩn") : String(localized: "Hiện mục đã ẩn (\(folders.count))"),
+                   systemImage: open ? "chevron.up" : "eye") { open.toggle() }
+                .font(.subheadline)
+                .listRowBackground(Theme.surface)
+            if open {
+                ForEach(folders) { folder in
+                    HStack {
+                        Label(folder.name, systemImage: "eye.slash").foregroundStyle(Theme.secondary).lineLimit(1)
+                        Spacer()
+                        Button("Hiện lại") { model.unhide(folder) }.buttonStyle(.borderless)
+                    }
+                    .listRowBackground(Theme.surface)
+                }
+            }
         }
     }
 }

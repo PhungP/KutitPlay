@@ -73,16 +73,11 @@ public struct CloudScanner: Sendable {
         self.access = access
     }
 
-    private struct File {
-        let path: String
-        let item: CloudItem
-        let cover: CloudItem?
-    }
-
+    /// Songs are written folder by folder as the walk goes, so a long walk shows what it has
+    /// found and one that is cut short keeps it. `progress` gets the number found; `total` is 0
+    /// because it is not known until the end.
     public func scan(rootID: String, folder: CloudFolder,
                      progress: @Sendable (_ done: Int, _ total: Int) -> Void = { _, _ in }) async throws -> ScanResult {
-        // An error listing the folder itself throws here, before anything is removed.
-        let (files, unread) = try await list(folder.item)
         let known = try await store.database.read { db in
             try TrackRecord.filter(Column("rootID") == rootID).fetchAll(db)
         }
@@ -90,37 +85,70 @@ public struct CloudScanner: Sendable {
 
         var result = ScanResult()
         var covers: [String: String?] = [:]
-        for (index, file) in files.enumerated() {
+        let top = folder.item
+        var waiting: [(folder: CloudItem, path: String)] = [(top, "")]
+        var visited: Set<String> = []
+        var paths: Set<String> = []
+        var next = 0
+        while next < waiting.count {
             try Task.checkCancellation()
-            let item = file.item
-            let old = existing.removeValue(forKey: file.path)
-            let size = item.size ?? 0, modified = item.modified?.timeIntervalSince1970 ?? 0
-            if let old, old.remoteID == item.id, old.size == size, old.modified == modified { continue }
-
-            var cover: String?
-            if let image = file.cover {
-                if covers[image.id] == nil {
-                    covers[image.id] = .some((try? await access.data(image)).flatMap(artwork.save))
-                }
-                cover = covers[image.id] ?? nil
+            let (current, path) = waiting[next]
+            next += 1
+            guard visited.insert(current.id).inserted else { continue }
+            let children: [CloudItem]
+            do {
+                children = try await access.list(current)
+            } catch {
+                // The folder itself must open. One inside it that does not, common among shared
+                // ones, must not lose the rest.
+                if current.id == top.id || error is CancellationError { throw error }
+                result.unreadFolders += 1
+                continue
             }
-            // No sample rate marks a record whose tags have not been read. The folder stands in
-            // for the album until then.
-            let parent = (file.path as NSString).deletingLastPathComponent
-            let record = TrackRecord(
-                rootID: rootID, path: file.path, id: old?.id ?? UUID().uuidString, size: size,
-                modified: modified, readable: true, artwork: cover, title: nil, artist: nil, albumArtist: nil,
-                album: parent.isEmpty ? nil : (parent as NSString).lastPathComponent, genre: nil, year: nil,
-                trackNumber: nil, discNumber: nil, duration: nil, sampleRate: nil, bitDepth: nil,
-                remoteID: item.id, remoteKey: item.resourceKey)
-            try await store.database.write { try record.upsert($0) }
-            if old == nil { result.added += 1 } else { result.updated += 1 }
-            progress(index + 1, files.count)
+            let image = children.first { !$0.isFolder && Self.coverNames.contains($0.name.lowercased()) }
+            for item in children {
+                let name = item.fileName
+                guard !name.isEmpty else { continue }
+                var childPath = path.isEmpty ? name : "\(path)/\(name)"
+                if item.isFolder {
+                    waiting.append((item, childPath))
+                    continue
+                }
+                guard LibraryScanner.audioExtensions.contains((name as NSString).pathExtension.lowercased())
+                else { continue }
+                // Drive allows two files of one name in a folder.
+                if !paths.insert(childPath).inserted {
+                    childPath = (path.isEmpty ? "" : "\(path)/") + "\(item.id.suffix(6)) \(name)"
+                    paths.insert(childPath)
+                }
+
+                let old = existing.removeValue(forKey: childPath)
+                let size = item.size ?? 0, modified = item.modified?.timeIntervalSince1970 ?? 0
+                if let old, old.remoteID == item.id, old.size == size, old.modified == modified { continue }
+
+                var cover: String?
+                if let image {
+                    if covers[image.id] == nil {
+                        covers[image.id] = .some((try? await access.data(image)).flatMap(artwork.save))
+                    }
+                    cover = covers[image.id] ?? nil
+                }
+                // No sample rate marks a record whose tags have not been read. The folder stands
+                // in for the album until then.
+                let record = TrackRecord(
+                    rootID: rootID, path: childPath, id: old?.id ?? UUID().uuidString, size: size,
+                    modified: modified, readable: true, artwork: cover, title: nil, artist: nil,
+                    albumArtist: nil, album: path.isEmpty ? nil : (path as NSString).lastPathComponent,
+                    genre: nil, year: nil, trackNumber: nil, discNumber: nil, duration: nil,
+                    sampleRate: nil, bitDepth: nil, remoteID: item.id, remoteKey: item.resourceKey)
+                try await store.database.write { try record.upsert($0) }
+                if old == nil { result.added += 1 } else { result.updated += 1 }
+            }
+            progress(paths.count, 0)
         }
 
         // Only a whole walk shows that something is gone.
-        result.unreadFolders = unread
-        guard unread == 0 else { return result }
+        guard result.unreadFolders == 0 else { return result }
         let gone = Array(existing.keys)
         result.removed = gone.count
         try await store.database.write { db in
@@ -152,42 +180,5 @@ public struct CloudScanner: Sendable {
         record.artwork = read.picture.flatMap(artwork.save) ?? record.artwork
         let updated = record
         return (try? await store.database.write { try updated.update($0) }) != nil
-    }
-
-    private func list(_ top: CloudItem) async throws -> (files: [File], unread: Int) {
-        var waiting: [(folder: CloudItem, path: String)] = [(top, "")]
-        var visited: Set<String> = []
-        var files: [String: File] = [:]
-        var unread = 0
-        while !waiting.isEmpty {
-            try Task.checkCancellation()
-            let (folder, path) = waiting.removeFirst()
-            guard visited.insert(folder.id).inserted else { continue }
-            let children: [CloudItem]
-            do {
-                children = try await access.list(folder)
-            } catch {
-                // One folder that cannot be opened, common among shared ones, must not lose the rest.
-                if folder.id == top.id || error is CancellationError { throw error }
-                unread += 1
-                continue
-            }
-            let cover = children.first { !$0.isFolder && Self.coverNames.contains($0.name.lowercased()) }
-            for child in children {
-                let name = child.fileName
-                guard !name.isEmpty else { continue }
-                var childPath = path.isEmpty ? name : "\(path)/\(name)"
-                if child.isFolder {
-                    waiting.append((child, childPath))
-                } else if LibraryScanner.audioExtensions.contains((name as NSString).pathExtension.lowercased()) {
-                    // Drive allows two files of one name in a folder.
-                    if files[childPath] != nil {
-                        childPath = (path.isEmpty ? "" : "\(path)/") + "\(child.id.suffix(6)) \(name)"
-                    }
-                    files[childPath] = File(path: childPath, item: child, cover: cover)
-                }
-            }
-        }
-        return (files.values.sorted { $0.path < $1.path }, unread)
     }
 }

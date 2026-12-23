@@ -195,6 +195,7 @@ struct AudioInfoView: View {
                             Text("Chưa mở bài nào")
                         }
                     }
+                    SpectrumSection(model: model)
                     Section {
                         if let output {
                             row(String(localized: "Thiết bị"), output.routeName)

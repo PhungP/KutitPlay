@@ -5,6 +5,7 @@ import KutitAudioEngineIOS
 import KutitCore
 import Network
 import Observation
+import os
 
 @MainActor
 @Observable
@@ -24,6 +25,7 @@ final class AppModel {
     /// Sources the user chose not to see in the library.
     private(set) var hiddenSources = Set(UserDefaults.standard.stringArray(forKey: AppModel.hiddenKey) ?? [])
     private(set) var links = SavedLink.load()
+    private(set) var hiddenFolders = HiddenFolder.load()
     private(set) var favorites: [Track] = []
     private(set) var favoriteRefs: Set<TrackRef> = []
     private(set) var playlists: [Playlist] = []
@@ -53,6 +55,7 @@ final class AppModel {
     private var scanning = false
     private var scanRequested = false
     private var scanCloud = false
+    private var lastScanReload = ContinuousClock.now
     /// Library tracks by record id, to show what has been learnt about a queued track.
     private var tracksByID: [UUID: Track] = [:]
     /// Cloud tracks on screen whose tags are wanted, newest last.
@@ -184,7 +187,8 @@ final class AppModel {
         do {
             let all = try userData.favorites().compactMap(resolver.track)
             favoriteRefs = Set(all.map(\.ref))
-            favorites = all.filter { !offline.contains($0.ref.rootID) && !hiddenSources.contains($0.ref.rootID) }
+            let visible = Set(library.tracks.map(\.ref))
+            favorites = all.filter { visible.contains($0.ref) }
             playlists = try userData.playlists()
         } catch {
             message = String(localized: "Không đọc được playlist: \(error.localizedDescription)")
@@ -304,6 +308,55 @@ final class AppModel {
 
     // MARK: - Library
 
+    /// The name a root's folders are hidden under. "Shared with me" has a fixed one, so that
+    /// what is hidden while browsing is also hidden in the library.
+    private func hidingSource(_ root: LibraryRoot) -> String {
+        root.cloud?.folderID == CloudAPI.sharedWithMeID ? CloudAPI.sharedWithMeID : root.id
+    }
+
+    /// What is hidden directly inside one folder of a root.
+    func hidden(in path: String, rootID: String) -> [HiddenFolder] {
+        guard let root = (try? store?.roots())?.first(where: { $0.id == rootID }) else { return [] }
+        let prefix = HiddenPaths.key(source: hidingSource(root), path: path.isEmpty ? "" : path + "/")
+        return hiddenFolders.filter { $0.key.hasPrefix(prefix) && !$0.key.dropFirst(prefix.count).contains("/") }
+    }
+
+    func hide(_ name: String, at path: String, rootID: String) {
+        guard let root = (try? store?.roots())?.first(where: { $0.id == rootID }) else { return }
+        hide(HiddenFolder(key: HiddenPaths.key(source: hidingSource(root), path: path), name: name))
+    }
+
+    func hide(_ folder: HiddenFolder) {
+        guard !hiddenFolders.contains(where: { $0.key == folder.key }) else { return }
+        hiddenFolders.append(folder)
+        HiddenFolder.store(hiddenFolders)
+        Task { await reloadTracks() }
+    }
+
+    func unhide(_ folder: HiddenFolder) {
+        hiddenFolders.removeAll { $0.key == folder.key }
+        HiddenFolder.store(hiddenFolders)
+        Task { await reloadTracks() }
+    }
+
+    /// Reads the whole file a second time, off the main thread and apart from playback.
+    func spectrogram(of track: Track) async throws -> Spectrogram? {
+        let url = latest(track).url
+        let streams = streams
+        let stop = OSAllocatedUnfairLock(initialState: false)
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    continuation.resume(with: Result {
+                        try Spectrogram.measure(streams.decoder(for: url)) { stop.withLock { $0 } }
+                    })
+                }
+            }
+        } onCancel: {
+            stop.withLock { $0 = true }
+        }
+    }
+
     func setShown(_ shown: Bool, source id: String) {
         if shown { hiddenSources.remove(id) } else { hiddenSources.insert(id) }
         UserDefaults.standard.set(Array(hiddenSources), forKey: Self.hiddenKey)
@@ -376,7 +429,9 @@ final class AppModel {
             var failed: [String] = []
             var unreadFolders = 0
             for folder in folders {
-                if (cloudRoots[folder.id] != nil || mediaRoots[folder.id] != nil) && !withCloud { continue }
+                // Without being asked, only a folder that has nothing yet: its scan never got far.
+                if (cloudRoots[folder.id] != nil || mediaRoots[folder.id] != nil) && !withCloud
+                    && ((try? store.tracks(in: [folder.id: documents]).isEmpty) != true) { continue }
                 if offline.contains(folder.id) { continue }
                 guard let url = urls[folder.id] else { failed.append(folder.name); continue }
                 scanStatus = String(localized: "Đang quét \(folder.name)…")
@@ -384,7 +439,14 @@ final class AppModel {
                     let name = folder.name
                     let progress: @Sendable (Int, Int) -> Void = { [weak self] done, total in
                         Task { @MainActor in
-                            if self?.scanning == true { self?.scanStatus = String(localized: "Đang quét \(name): \(done)/\(total)") }
+                            guard let self, self.scanning else { return }
+                            self.scanStatus = total > 0 ? String(localized: "Đang quét \(name): \(done)/\(total)")
+                                : String(localized: "Đang quét \(name): \(done) bài")
+                            // A long walk shows what it has found now and then.
+                            if total == 0, self.lastScanReload.duration(to: .now) > .seconds(5) {
+                                self.lastScanReload = .now
+                                await self.reloadTracks()
+                            }
                         }
                     }
                     if let cloudFolder = cloudRoots[folder.id] {
@@ -415,12 +477,17 @@ final class AppModel {
         guard let store else { return }
         let folders = urls
         let hidden = offline.union(hiddenSources)
+        let paths = HiddenPaths(hiddenFolders.map(\.key))
+        let sources = Dictionary(uniqueKeysWithValues: ((try? store.roots()) ?? []).map { ($0.id, hidingSource($0)) })
         let names = Dictionary(uniqueKeysWithValues: self.folders.map { ($0.id, $0.name) })
         do {
             (library, resolver) = try await Task.detached {
                 let tracks = try store.tracks(in: folders)
                 // Playlists, favourites and the queue keep knowing the hidden tracks.
-                return (LibraryIndex(tracks: tracks.filter { !hidden.contains($0.ref.rootID) }),
+                return (LibraryIndex(tracks: tracks.filter {
+                            !hidden.contains($0.ref.rootID)
+                                && !paths.hides(source: sources[$0.ref.rootID] ?? $0.ref.rootID, path: $0.ref.path)
+                        }),
                         TrackResolver(tracks: tracks, folderNames: names))
             }.value
             tracksByID = Dictionary(library.tracks.map { ($0.id, $0) }) { first, _ in first }
@@ -601,10 +668,19 @@ final class AppModel {
         return link
     }
 
+    /// Forgets a link, and takes what it brought into the library out again.
     func removeLink(_ link: SavedLink) {
         links.removeAll { $0.id == link.id }
         SavedLink.store(links)
-        if link.inLibrary { Task { await rescan(includingCloud: true) } }
+        let roots = (try? store?.roots()) ?? []
+        if link.isFolder {
+            if let root = roots.first(where: { $0.cloud?.provider == .googleDrive && $0.cloud?.folderID == link.driveID }) {
+                removeFolder(root.id)
+            }
+        } else if link.inLibrary, let root = roots.first(where: { $0.cloud?.folderID == CloudAPI.savedLinksID }) {
+            if links.contains(where: \.inLibrary) { Task { await rescan(includingCloud: true) } }
+            else { removeFolder(root.id) }
+        }
     }
 
     func isInLibrary(_ link: SavedLink) -> Bool {

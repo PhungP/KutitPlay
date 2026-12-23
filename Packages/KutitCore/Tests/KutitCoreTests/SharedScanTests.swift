@@ -31,4 +31,15 @@ import Testing
     await #expect(throws: CloudError.self) {
         try await scanner { _ in throw CloudError.server(401, "") }.scan(rootID: "r", folder: folder)
     }
+
+    // A walk that is cut short keeps what it had found.
+    let fresh = CloudFolder(provider: .googleDrive, folderID: "top")
+    try store.save(LibraryRoot(id: "c", name: "Cut", bookmark: nil, cloud: fresh))
+    await #expect(throws: CancellationError.self) {
+        try await scanner {
+            if $0.id == "locked" { throw CancellationError() }
+            return [locked, song]
+        }.scan(rootID: "c", folder: fresh)
+    }
+    #expect(try store.tracks(in: ["c": base]).count == 1)
 }
