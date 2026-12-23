@@ -28,30 +28,32 @@ public final class ChunkedSource: ByteSource, @unchecked Sendable {
         }
     }
 
-    private static let attempts = 3
+    private static let attempts = 5
     private static let parallel = 3
 
     private let fetch: Fetch
     private let chunkSize: Int
     private let readAhead: Int
     private let timeout: TimeInterval
+    private let retryDelay: TimeInterval
     /// Guards everything below.
     private let condition = NSCondition()
     private var chunks: [Int: Data] = [:]
     private var loading: Set<Int> = []
     private var failures: [Int: Int] = [:]
-    private var lastError = "không tải được"
+    private var lastError = String(localized: "không tải được")
     private var cursor: Int64 = 0
     private var total: Int64 = 0
     private var closed = false
 
     /// Fetches the first chunk before returning, which also gives the size.
     public init(chunkSize: Int = 512 * 1024, readAhead: Int = 16, timeout: TimeInterval = 20,
-                fetch: @escaping Fetch) throws {
+                retryDelay: TimeInterval = 0.5, fetch: @escaping Fetch) throws {
         self.fetch = fetch
         self.chunkSize = chunkSize
         self.readAhead = readAhead
         self.timeout = timeout
+        self.retryDelay = retryDelay
         condition.lock()
         defer { condition.unlock() }
         request(0)
@@ -161,11 +163,19 @@ public final class ChunkedSource: ByteSource, @unchecked Sendable {
     }
 
     private func fail(_ index: Int, _ reason: String) {
-        condition.withLock {
-            loading.remove(index)
+        let delay = condition.withLock {
             failures[index, default: 0] += 1
             lastError = reason
-            condition.broadcast()
+            // 0.5, 1, 2, 4 s: enough to ride out a brief loss of the network.
+            return retryDelay * Double(1 << (failures[index, default: 1] - 1))
+        }
+        // The chunk stays in `loading` meanwhile, so nothing asks for it early.
+        DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self else { return }
+            condition.withLock {
+                loading.remove(index)
+                condition.broadcast()
+            }
         }
     }
 }

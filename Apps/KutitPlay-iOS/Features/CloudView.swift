@@ -12,8 +12,8 @@ struct CloudView: View {
                     Section(provider.name) {
                         if model.cloud.signedIn.contains(provider) {
                             if provider == .googleDrive {
-                                folderLink(provider, "root", "Drive của tôi")
-                                folderLink(provider, CloudAPI.sharedWithMeID, "Được chia sẻ với tôi")
+                                folderLink(provider, "root", String(localized: "Drive của tôi"))
+                                folderLink(provider, CloudAPI.sharedWithMeID, String(localized: "Được chia sẻ với tôi"))
                             } else {
                                 NavigationLink("Duyệt \(provider.name)") {
                                     CloudFolderView(model: model, provider: provider, folder: nil)
@@ -80,12 +80,8 @@ private struct CloudSetupView: View {
 
     private var help: String {
         provider == .googleDrive
-            ? "Google Cloud Console: bật Google Drive API. Đăng nhập: tạo OAuth client loại iOS với bundle ID "
-                + "com.kutitplay.app (loại này không có khoá bí mật). Link thư mục công khai: chỉ cần API key. "
-                + "Thông tin được lưu trong Keychain trên máy này."
-            : "Microsoft Entra: đăng ký app, thêm nền tảng Mobile and desktop với redirect URI "
-                + "kutitplay://auth, quyền Files.Read. App di động không dùng khoá bí mật. "
-                + "Thông tin được lưu trong Keychain trên máy này."
+            ? String(localized: "Google Cloud Console: bật Google Drive API. Đăng nhập: tạo OAuth client loại iOS với bundle ID com.kutitplay.app (loại này không có khoá bí mật). Link thư mục công khai: chỉ cần API key. Thông tin được lưu trong Keychain trên máy này.")
+            : String(localized: "Microsoft Entra: đăng ký app, thêm nền tảng Mobile and desktop với redirect URI kutitplay://auth, quyền Files.Read. App di động không dùng khoá bí mật. Thông tin được lưu trong Keychain trên máy này.")
     }
 }
 

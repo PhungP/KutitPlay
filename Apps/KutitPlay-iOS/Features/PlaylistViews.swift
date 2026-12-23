@@ -11,7 +11,7 @@ struct PlaylistsView: View {
     var body: some View {
         List {
             NavigationLink(value: Destination.favorites) {
-                row("Yêu thích", "heart.fill", model.favorites.count)
+                row(String(localized: "Yêu thích"), "heart.fill", model.favorites.count)
             }
             .listRowBackground(Theme.surface)
             ForEach(model.playlists) { playlist in
@@ -48,7 +48,7 @@ struct PlaylistsView: View {
             Button("Lưu") { if let renaming { model.rename(playlist: renaming.id, to: name) } }
             Button("Huỷ", role: .cancel) {}
         }
-        .alert("Xoá playlist “\(deleting?.name ?? "")”?",
+        .alert(String(localized: "Xoá playlist “\(deleting?.name ?? "")”?"),
                isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
             Button("Xoá", role: .destructive) { if let deleting { model.delete(playlist: deleting.id) } }
             Button("Huỷ", role: .cancel) {}

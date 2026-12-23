@@ -117,3 +117,41 @@ private let tracks = ["a.wav", "b.wav"].map { Track(url: URL(fileURLWithPath: "/
     await controller.setRepeatMode(.all)
     #expect(engine.next == "a.wav")
 }
+
+@Test func aFileThatIsNotDownloadedIsFetchedThenPlayed() async throws {
+    let engine = FakeEngine()
+    let controller = PlaybackController(engine: engine, files: .init(
+        isDownloaded: { $0.lastPathComponent != "a.wav" },
+        download: { _ in try await Task.sleep(for: .milliseconds(50)) }))
+    await controller.start(tracks, at: 0)
+    #expect(await controller.snapshot.state == .loading)
+    #expect(engine.prepared.isEmpty)
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(await controller.snapshot.state == .playing)
+    #expect(engine.prepared == ["a.wav"])
+}
+
+@Test func choosingAnotherTrackAbandonsTheDownload() async throws {
+    let engine = FakeEngine()
+    let controller = PlaybackController(engine: engine, files: .init(
+        isDownloaded: { $0.lastPathComponent != "a.wav" },
+        download: { _ in try await Task.sleep(for: .milliseconds(50)) }))
+    await controller.start(tracks, at: 0)
+    await controller.next()
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(engine.prepared == ["b.wav"])
+    #expect(await controller.snapshot.state == .playing)
+}
+
+@Test func playingAfterAFailureContinuesWhereItStopped() async {
+    let engine = FakeEngine()
+    let controller = PlaybackController(engine: engine, files: .init(isDownloaded: { _ in true },
+                                                                    download: { _ in }))
+    await controller.start(tracks, at: 0)
+    engine.position = 42
+    await controller.handle(.failed("mất mạng"))
+    engine.position = 0
+    await controller.play()
+    #expect(engine.position == 42)
+    #expect(await controller.snapshot.state == .playing)
+}

@@ -42,7 +42,7 @@ struct TrackList: View {
 
     private func favoriteButton(_ track: Track) -> some View {
         let liked = model.favoriteRefs.contains(track.ref)
-        return Button(liked ? "Bỏ yêu thích" : "Yêu thích", systemImage: liked ? "heart.slash" : "heart") {
+        return Button(liked ? String(localized: "Bỏ yêu thích") : String(localized: "action.favorite", defaultValue: "Yêu thích"), systemImage: liked ? "heart.slash" : "heart") {
             model.toggleFavorite(track)
         }
     }
@@ -80,7 +80,7 @@ struct TrackRow: View {
     }
 
     private func subtitle(_ track: Track) -> String {
-        guard track.isReadable else { return "Không đọc được file" }
+        guard track.isReadable else { return String(localized: "Không đọc được file") }
         let parts = numbered ? [track.metadata.artist] : [track.metadata.artist, track.metadata.album]
         let text = parts.compactMap { $0 }.joined(separator: " · ")
         return text.isEmpty ? track.url.pathExtension.uppercased() : text

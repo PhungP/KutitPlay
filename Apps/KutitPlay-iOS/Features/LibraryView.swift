@@ -17,6 +17,7 @@ struct LibraryView: View {
     @State private var askingLink = false
     @State private var link = ""
     @State private var showingCloud = false
+    @State private var showingNetwork = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -51,8 +52,7 @@ struct LibraryView: View {
                 Button("Mở") { model.openLink(link) }
                 Button("Huỷ", role: .cancel) {}
             } message: {
-                Text("Link Google Drive công khai (bài hoặc thư mục), hoặc link trỏ thẳng tới file nhạc. "
-                    + "Nhạc được phát trực tuyến, không lưu vào máy. Thư mục cần API key hoặc đăng nhập.")
+                Text("Link Google Drive công khai (bài hoặc thư mục), hoặc link trỏ thẳng tới file nhạc. Nhạc được phát trực tuyến, không lưu vào máy. Thư mục cần API key hoặc đăng nhập.")
             }
             .refreshable { await model.rescan(includingCloud: true) }
             // One importer: SwiftUI does not reliably present two on the same view.
@@ -65,9 +65,10 @@ struct LibraryView: View {
             }
             .sheet(isPresented: $showingFolders) { FoldersView(model: model) }
             .sheet(isPresented: $showingCloud) { CloudView(model: model) }
+            .sheet(isPresented: $showingNetwork) { NetworkView(model: model) }
             .sheet(item: $model.linkedFolder) { LinkedFolderView(model: model, folder: $0) }
             // While the cloud sheet is up it shows the message itself.
-            .alert("Thông báo", isPresented: Binding(get: { model.message != nil && !showingCloud },
+            .alert("Thông báo", isPresented: Binding(get: { model.message != nil && !showingCloud && !showingNetwork },
                                                     set: { if !$0 { model.message = nil } })) {
             } message: {
                 Text(model.message ?? "")
@@ -95,6 +96,7 @@ struct LibraryView: View {
                 Button("Nhập file", systemImage: "square.and.arrow.down") { pick(.files) }
                 Button("Phát từ link", systemImage: "link") { link = ""; askingLink = true }
                 Button("Google Drive, OneDrive", systemImage: "cloud") { showingCloud = true }
+                Button("Máy chủ NAS, UPnP", systemImage: "server.rack") { showingNetwork = true }
                 Button("Quản lý thư mục", systemImage: "folder") { showingFolders = true }
                 Button("Quét lại", systemImage: "arrow.clockwise") { Task { await model.rescan(includingCloud: true) } }
                 Button("Tạo file thử", systemImage: "waveform") { model.makeTestTones() }
@@ -110,7 +112,7 @@ struct LibraryView: View {
         } else {
             VStack(spacing: 0) {
                 Picker("Xem theo", selection: $section) {
-                    ForEach(Section.allCases, id: \.self) { Text($0.rawValue) }
+                    ForEach(Section.allCases, id: \.self) { Text(LocalizedStringKey($0.rawValue)) }
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal)
@@ -118,10 +120,10 @@ struct LibraryView: View {
                 switch section {
                 case .albums: AlbumGrid(model: model)
                 case .artists:
-                    GroupList(groups: model.library.artists, unknown: "Không rõ nghệ sĩ") { .artist($0) }
+                    GroupList(groups: model.library.artists, unknown: String(localized: "Không rõ nghệ sĩ")) { .artist($0) }
                 case .tracks: TrackList(model: model, tracks: model.library.tracks)
                 case .genres:
-                    GroupList(groups: model.library.genres, unknown: "Không rõ thể loại") { .genre($0) }
+                    GroupList(groups: model.library.genres, unknown: String(localized: "Không rõ thể loại")) { .genre($0) }
                 }
             }
             .background(Theme.background)

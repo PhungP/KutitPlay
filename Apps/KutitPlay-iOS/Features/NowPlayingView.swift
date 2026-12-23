@@ -7,6 +7,7 @@ struct NowPlayingView: View {
     @Environment(\.dismiss) private var dismiss
     /// Set while the slider is dragged; the engine is only asked to seek on release.
     @State private var scrubbing: Double?
+    @State private var showingAudioInfo = false
 
     private var track: Track? { model.nowPlaying }
 
@@ -20,12 +21,15 @@ struct NowPlayingView: View {
                     timeline
                     controls
                     technical
+                    Button("Thông tin âm thanh", systemImage: "waveform") { showingAudioInfo = true }
+                        .font(.footnote)
                 }
                 .padding(.horizontal, 24)
                 .padding(.bottom)
             }
             .background(Theme.background)
             .navigationBarTitleDisplayMode(.inline)
+            .sheet(isPresented: $showingAudioInfo) { AudioInfoView(model: model) }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Đóng", systemImage: "chevron.down") { dismiss() }
@@ -60,7 +64,7 @@ struct NowPlayingView: View {
             // Favourites point at library files; a streamed track is not one.
             if let track, track.ref.rootID != CloudStreams.rootID {
                 let liked = model.favoriteRefs.contains(track.ref)
-                Button(liked ? "Bỏ yêu thích" : "Yêu thích", systemImage: liked ? "heart.fill" : "heart") {
+                Button(liked ? String(localized: "Bỏ yêu thích") : String(localized: "action.favorite", defaultValue: "Yêu thích"), systemImage: liked ? "heart.fill" : "heart") {
                     model.toggleFavorite(track)
                 }
                 .labelStyle(.iconOnly)
@@ -83,7 +87,7 @@ struct NowPlayingView: View {
                     }
                 }
                 .accessibilityLabel("Vị trí phát")
-                .accessibilityValue("\(time(position)) trên \(time(duration))")
+                .accessibilityValue(String(localized: "\(time(position)) trên \(time(duration))"))
                 HStack {
                     Text(time(position))
                     Spacer()
@@ -105,19 +109,19 @@ struct NowPlayingView: View {
             }
             .foregroundStyle(shuffled ? Theme.accent : Theme.secondary)
             .font(.title3)
-            .accessibilityValue(shuffled ? "Bật" : "Tắt")
+            .accessibilityValue(shuffled ? String(localized: "Bật") : String(localized: "Tắt"))
             Spacer()
             Button("Bài trước", systemImage: "backward.fill") { model.command { await $0.previous() } }
             Spacer()
-            Button(model.playback.state == .playing ? "Tạm dừng" : "Phát",
-                   systemImage: model.playback.state == .playing ? "pause.circle.fill" : "play.circle.fill") {
+            Button(model.playback.wantsToPlay ? String(localized: "Tạm dừng") : String(localized: "Phát"),
+                   systemImage: model.playback.wantsToPlay ? "pause.circle.fill" : "play.circle.fill") {
                 model.command { await $0.toggle() }
             }
             .font(.system(size: 64))
             Spacer()
             Button("Bài sau", systemImage: "forward.fill") { model.command { await $0.next() } }
             Spacer()
-            Button("Lặp lại", systemImage: repeatMode == .one ? "repeat.1" : "repeat") {
+            Button(String(localized: "Lặp lại"), systemImage: repeatMode == .one ? "repeat.1" : "repeat") {
                 let next: RepeatMode = switch repeatMode {
                 case .off: .all
                 case .all: .one
@@ -127,7 +131,7 @@ struct NowPlayingView: View {
             }
             .foregroundStyle(repeatMode == .off ? Theme.secondary : Theme.accent)
             .font(.title3)
-            .accessibilityValue(repeatMode == .off ? "Tắt" : repeatMode == .all ? "Cả danh sách" : "Một bài")
+            .accessibilityValue(repeatMode == .off ? String(localized: "Tắt") : repeatMode == .all ? String(localized: "Cả danh sách") : String(localized: "Một bài"))
         }
         .labelStyle(.iconOnly)
         .font(.title)
@@ -163,6 +167,69 @@ struct NowPlayingView: View {
     }
 }
 
+/// What the file holds and what the system says it is doing with it.
+struct AudioInfoView: View {
+    let model: AppModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            // The output can change while this is open.
+            TimelineView(.periodic(from: .now, by: 1)) { _ in
+                let format = model.playback.format
+                let output = model.controller.outputInfo
+                List {
+                    Section("Nguồn") {
+                        if let format, let track = model.nowPlaying {
+                            row(String(localized: "Định dạng"), track.url.pathExtension.uppercased())
+                            row(String(localized: "Nén"), format.isLossless ? String(localized: "Không mất dữ liệu") : String(localized: "Có mất dữ liệu"))
+                            row(String(localized: "Tần số lấy mẫu"), kHz(format.sampleRate))
+                            row(String(localized: "Độ sâu bit"), format.integerBits.map { "\($0)-bit" } ?? String(localized: "Không áp dụng"))
+                            row(String(localized: "Số kênh"), "\(format.channels)")
+                        } else {
+                            Text("Chưa mở bài nào")
+                        }
+                    }
+                    Section {
+                        if let output {
+                            row(String(localized: "Thiết bị"), output.routeName)
+                            row(String(localized: "Cổng"), output.portType)
+                            row(String(localized: "Tần số hệ thống báo"), kHz(output.sampleRate))
+                            row(String(localized: "Số lần hụt dữ liệu"), "\(output.underruns)")
+                        } else {
+                            Text("Chỉ có khi đang phát")
+                        }
+                    } header: {
+                        Text("Đầu ra")
+                    } footer: {
+                        if let format, let output { Text(comparison(format.sampleRate, output.sampleRate)) }
+                    }
+                }
+                .scrollContentBackground(.hidden)
+                .background(Theme.background)
+            }
+            .navigationTitle("Thông tin âm thanh")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Xong") { dismiss() } }
+        }
+    }
+
+    private func row(_ name: String, _ value: String) -> some View {
+        LabeledContent(name, value: value).accessibilityElement(children: .combine)
+    }
+
+    private func kHz(_ rate: Double) -> String {
+        "\((rate / 1000).formatted()) kHz"
+    }
+
+    /// A matching rate is all that can be told from here, and it is not proof of an untouched signal.
+    private func comparison(_ source: Double, _ output: Double) -> String {
+        abs(source - output) < 1
+            ? String(localized: "Đầu ra cùng tần số với file. Điều này chưa chứng minh tín hiệu đến thiết bị còn nguyên vẹn.")
+            : String(localized: "Hệ thống đang đổi tần số từ \(kHz(source)) sang \(kHz(output)).")
+    }
+}
+
 struct QueueView: View {
     let model: AppModel
     @State private var tracks: [Track] = []
@@ -175,7 +242,7 @@ struct QueueView: View {
                     TrackRow(model: model, track: track)
                 }
                 .listRowBackground(isCurrent ? Theme.surfaceRaised : Theme.surface)
-                .accessibilityValue(isCurrent ? "Đang phát" : "")
+                .accessibilityValue(isCurrent ? String(localized: "Đang phát") : "")
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
