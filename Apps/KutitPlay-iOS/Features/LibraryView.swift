@@ -14,8 +14,7 @@ struct LibraryView: View {
     @State private var showingFolders = false
     @State private var section = Section.albums
     @State private var query = ""
-    @State private var askingLink = false
-    @State private var link = ""
+    @State private var showingLinks = false
     @State private var showingCloud = false
     @State private var showingNetwork = false
 
@@ -46,14 +45,6 @@ struct LibraryView: View {
             .navigationDestination(for: Destination.self) { DestinationView(model: model, destination: $0) }
             .navigationTitle("KutitPlay")
             .toolbar { toolbar }
-            .alert("Phát từ link", isPresented: $askingLink) {
-                TextField("https://…", text: $link)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                Button("Mở") { model.openLink(link) }
-                Button("Huỷ", role: .cancel) {}
-            } message: {
-                Text("Link Google Drive công khai (bài hoặc thư mục), hoặc link trỏ thẳng tới file nhạc. Nhạc được phát trực tuyến, không lưu vào máy. Thư mục cần API key hoặc đăng nhập.")
-            }
             .refreshable { await model.rescan(includingCloud: true) }
             // One importer: SwiftUI does not reliably present two on the same view.
             .fileImporter(isPresented: $importing,
@@ -66,9 +57,9 @@ struct LibraryView: View {
             .sheet(isPresented: $showingFolders) { FoldersView(model: model) }
             .sheet(isPresented: $showingCloud) { CloudView(model: model) }
             .sheet(isPresented: $showingNetwork) { NetworkView(model: model) }
-            .sheet(item: $model.linkedFolder) { LinkedFolderView(model: model, folder: $0) }
+            .sheet(isPresented: $showingLinks) { LinksView(model: model) }
             // While the cloud sheet is up it shows the message itself.
-            .alert("Thông báo", isPresented: Binding(get: { model.message != nil && !showingCloud && !showingNetwork },
+            .alert("Thông báo", isPresented: Binding(get: { model.message != nil && !showingCloud && !showingNetwork && !showingLinks },
                                                     set: { if !$0 { model.message = nil } })) {
             } message: {
                 Text(model.message ?? "")
@@ -94,10 +85,10 @@ struct LibraryView: View {
             Menu("Thêm", systemImage: "plus") {
                 Button("Thêm thư mục", systemImage: "folder.badge.plus") { pick(.folder) }
                 Button("Nhập file", systemImage: "square.and.arrow.down") { pick(.files) }
-                Button("Phát từ link", systemImage: "link") { link = ""; askingLink = true }
+                Button("Phát từ link", systemImage: "link") { showingLinks = true }
                 Button("Google Drive, OneDrive", systemImage: "cloud") { showingCloud = true }
                 Button("Máy chủ NAS, UPnP", systemImage: "server.rack") { showingNetwork = true }
-                Button("Quản lý thư mục", systemImage: "folder") { showingFolders = true }
+                Button("Nguồn nhạc: hiện, ẩn", systemImage: "folder") { showingFolders = true }
                 Button("Quét lại", systemImage: "arrow.clockwise") { Task { await model.rescan(includingCloud: true) } }
                 Button("Tạo file thử", systemImage: "waveform") { model.makeTestTones() }
             }
@@ -132,7 +123,15 @@ struct LibraryView: View {
     }
 
     @ViewBuilder private var empty: some View {
-        if !model.offline.isEmpty {
+        if !model.hiddenSources.isEmpty {
+            ContentUnavailableView {
+                Label("Không có nhạc để hiện", systemImage: "eye.slash")
+            } description: {
+                Text("Một số nguồn đang ẩn.")
+            } actions: {
+                Button("Nguồn nhạc: hiện, ẩn") { showingFolders = true }
+            }
+        } else if !model.offline.isEmpty {
             ContentUnavailableView("Không kết nối được", systemImage: "wifi.slash",
                                    description: Text("Nhạc trên NAS và ổ mạng tạm ẩn, sẽ hiện lại khi kết nối được."))
         } else {

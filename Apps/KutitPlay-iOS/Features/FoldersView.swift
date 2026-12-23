@@ -8,7 +8,8 @@ struct FoldersView: View {
         NavigationStack {
             List {
                 ForEach(model.folders) { folder in
-                    VStack(alignment: .leading) {
+                    Toggle(isOn: Binding(get: { !model.hiddenSources.contains(folder.id) },
+                                         set: { model.setShown($0, source: folder.id) })) {
                         Text(folder.name)
                         if !folder.isAvailable {
                             Text("Không truy cập được. Gỡ rồi thêm lại.").font(.caption).foregroundStyle(.orange)
@@ -22,9 +23,9 @@ struct FoldersView: View {
                     offsets.map { model.folders[$0].id }.forEach(model.removeFolder)
                 }
             }
-            .navigationTitle("Thư mục nhạc")
+            .navigationTitle("Nguồn nhạc")
             .safeAreaInset(edge: .bottom) {
-                Text("Vuốt để gỡ khỏi thư viện. File nhạc không bị xoá.")
+                Text("Tắt công tắc để ẩn nguồn khỏi thư viện. Vuốt để gỡ. File nhạc không bị xoá.")
                     .font(.caption).foregroundStyle(Theme.secondary).padding()
             }
             .toolbar { Button("Xong") { dismiss() } }

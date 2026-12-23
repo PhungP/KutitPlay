@@ -173,3 +173,14 @@
 "Không kết nối được. Nhạc tạm ẩn." = "Not reachable. Its music is hidden for now.";
 "Không kết nối được" = "Not Connected";
 "Nhạc trên NAS và ổ mạng tạm ẩn, sẽ hiện lại khi kết nối được." = "Music on the NAS and network drives is hidden until they can be reached.";
+"Lưu link" = "Save Link";
+"Link đã lưu" = "Saved Links";
+"Đã có trong thư viện" = "Already in the library";
+"Bỏ qua %lld thư mục không mở được." = "Skipped %lld folders that could not be opened.";
+"Thư mục Google Drive" = "Google Drive folder";
+"Thêm link vào thư viện cần đăng nhập Google Drive hoặc API key." = "Adding a link to the library needs a Google Drive sign-in or an API key.";
+"Nguồn nhạc" = "Music Sources";
+"Tắt công tắc để ẩn nguồn khỏi thư viện. Vuốt để gỡ. File nhạc không bị xoá." = "Turn a source off to hide it from the library. Swipe to remove it. Music files are not deleted.";
+"Nguồn nhạc: hiện, ẩn" = "Music Sources: Show, Hide";
+"Không có nhạc để hiện" = "Nothing to Show";
+"Một số nguồn đang ẩn." = "Some sources are hidden.";

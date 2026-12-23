@@ -81,8 +81,8 @@ public struct CloudScanner: Sendable {
 
     public func scan(rootID: String, folder: CloudFolder,
                      progress: @Sendable (_ done: Int, _ total: Int) -> Void = { _, _ in }) async throws -> ScanResult {
-        // A listing error throws here, before anything is removed.
-        let files = try await list(folder.item)
+        // An error listing the folder itself throws here, before anything is removed.
+        let (files, unread) = try await list(folder.item)
         let known = try await store.database.read { db in
             try TrackRecord.filter(Column("rootID") == rootID).fetchAll(db)
         }
@@ -118,6 +118,9 @@ public struct CloudScanner: Sendable {
             progress(index + 1, files.count)
         }
 
+        // Only a whole walk shows that something is gone.
+        result.unreadFolders = unread
+        guard unread == 0 else { return result }
         let gone = Array(existing.keys)
         result.removed = gone.count
         try await store.database.write { db in
@@ -151,15 +154,24 @@ public struct CloudScanner: Sendable {
         return (try? await store.database.write { try updated.update($0) }) != nil
     }
 
-    private func list(_ top: CloudItem) async throws -> [File] {
+    private func list(_ top: CloudItem) async throws -> (files: [File], unread: Int) {
         var waiting: [(folder: CloudItem, path: String)] = [(top, "")]
         var visited: Set<String> = []
         var files: [String: File] = [:]
+        var unread = 0
         while !waiting.isEmpty {
             try Task.checkCancellation()
             let (folder, path) = waiting.removeFirst()
             guard visited.insert(folder.id).inserted else { continue }
-            let children = try await access.list(folder)
+            let children: [CloudItem]
+            do {
+                children = try await access.list(folder)
+            } catch {
+                // One folder that cannot be opened, common among shared ones, must not lose the rest.
+                if folder.id == top.id || error is CancellationError { throw error }
+                unread += 1
+                continue
+            }
             let cover = children.first { !$0.isFolder && Self.coverNames.contains($0.name.lowercased()) }
             for child in children {
                 let name = child.fileName
@@ -176,6 +188,6 @@ public struct CloudScanner: Sendable {
                 }
             }
         }
-        return files.values.sorted { $0.path < $1.path }
+        return (files.values.sorted { $0.path < $1.path }, unread)
     }
 }

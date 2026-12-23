@@ -86,6 +86,8 @@ public enum CloudAPI {
     private static let shortcutType = "application/vnd.google-apps.shortcut"
     /// Stands for Google Drive's "Shared with me", which is a query rather than a folder.
     public static let sharedWithMeID = "sharedWithMe"
+    /// Stands for the single files the user kept from Drive links.
+    public static let savedLinksID = "savedLinks"
 
     public static func callbackScheme(_ provider: CloudProvider, clientID: String) throws -> String {
         guard provider == .googleDrive else { return "kutitplay" }
