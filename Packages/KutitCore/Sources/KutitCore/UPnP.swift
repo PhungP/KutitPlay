@@ -104,7 +104,7 @@ public enum UPnP {
     }
 
     /// "0:03:25.000"
-    private static func seconds(_ text: String) -> Double? {
+    static func seconds(_ text: String) -> Double? {
         let parts = text.split(separator: ":").map { Double($0) }
         guard parts.count == 3, !parts.contains(nil) else { return nil }
         return parts.compactMap { $0 }.reduce(0) { $0 * 60 + $1 }
@@ -112,7 +112,7 @@ public enum UPnP {
 
     static func isWeb(_ url: URL) -> Bool { url.scheme == "http" || url.scheme == "https" }
 
-    private static func escaped(_ text: String) -> String {
+    static func escaped(_ text: String) -> String {
         text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
             .replacingOccurrences(of: ">", with: "&gt;")
     }

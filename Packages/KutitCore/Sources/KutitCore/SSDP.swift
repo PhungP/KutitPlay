@@ -3,8 +3,12 @@ import Foundation
 /// Finds UPnP devices by asking each address of the local network in turn. The usual multicast
 /// search needs an entitlement Apple grants on request; a direct question does not.
 public enum SSDP {
+    public static let servers = "urn:schemas-upnp-org:service:ContentDirectory:1"
+    public static let renderers = "urn:schemas-upnp-org:service:AVTransport:1"
+
     /// The device description addresses that answered. Blocks for `timeout`.
-    public static func locations(hosts: [String], port: UInt16 = 1900, timeout: TimeInterval = 4) -> [URL] {
+    public static func locations(hosts: [String], port: UInt16 = 1900, timeout: TimeInterval = 4,
+                                 search: String = servers) -> [URL] {
         let socket = Darwin.socket(AF_INET, SOCK_DGRAM, 0)
         guard socket >= 0 else { return [] }
         defer { close(socket) }
@@ -12,7 +16,7 @@ public enum SSDP {
         setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
 
         let message = Array(("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\n"
-            + "MX: 1\r\nST: urn:schemas-upnp-org:service:ContentDirectory:1\r\n\r\n").utf8)
+            + "MX: 1\r\nST: \(search)\r\n\r\n").utf8)
         func ask() {
             for host in hosts {
                 var address = sockaddr_in()

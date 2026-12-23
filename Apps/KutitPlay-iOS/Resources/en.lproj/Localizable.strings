@@ -159,3 +159,13 @@
 "Độ sâu bit" = "Bit depth";
 "đã huỷ" = "cancelled";
 "action.favorite" = "Favorite";
+"Chưa thấy loa nào" = "No speaker found yet";
+"Loa tìm thấy" = "Speakers found";
+"Loa trong mạng" = "Network Speakers";
+"Chạm vào loa để phát bài đang mở ra loa đó, bằng âm lượng loa đang đặt. Chỉ gửi được nhạc từ máy chủ NAS/UPnP. Loa tự tải file, nên chất âm do loa quyết định. Giữ app mở để tự chuyển bài." = "Tap a speaker to play the current track on it, at the volume the speaker is set to. Only music from NAS/UPnP servers can be sent. The speaker fetches the file itself, so it decides the sound quality. Keep the app open for the next track to start.";
+"Đang phát ra %@" = "Playing on %@";
+"Dừng phát ra loa" = "Stop Playing on Speaker";
+"Mất liên lạc với loa." = "Lost contact with the speaker.";
+"Loa không phát được bài này." = "The speaker could not play this track.";
+"Loa đang được thiết bị khác điều khiển." = "Another device is controlling the speaker.";
+"Mở một bài từ máy chủ NAS/UPnP trước, rồi chọn loa." = "Open a track from a NAS/UPnP server first, then choose a speaker.";
