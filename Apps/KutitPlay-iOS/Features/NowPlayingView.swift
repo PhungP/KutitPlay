@@ -10,7 +10,8 @@ struct NowPlayingView: View {
     @State private var showingAudioInfo = false
     @State private var showingSpeakers = false
 
-    private var track: Track? { model.nowPlaying }
+    private var track: Track? { model.shownTrack }
+    private var onSpeaker: Bool { model.speaker.track != nil }
 
     var body: some View {
         NavigationStack {
@@ -21,9 +22,13 @@ struct NowPlayingView: View {
                     titles
                     timeline
                     controls
+                    if onSpeaker { SpeakerVolume(speaker: model.speaker) }
                     technical
-                    Button("Thông tin âm thanh", systemImage: "waveform") { showingAudioInfo = true }
-                        .font(.footnote)
+                    // It describes what this device is playing, not the speaker.
+                    if !onSpeaker {
+                        Button("Thông tin âm thanh", systemImage: "waveform") { showingAudioInfo = true }
+                            .font(.footnote)
+                    }
                     Button(model.speaker.renderer.map { String(localized: "Đang phát ra \($0.name)") }
                            ?? String(localized: "Loa trong mạng"), systemImage: "hifispeaker") { showingSpeakers = true }
                         .font(.footnote)
@@ -80,16 +85,13 @@ struct NowPlayingView: View {
 
     private var timeline: some View {
         TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-            let duration = model.playback.format?.duration ?? 0
-            let position = min(scrubbing ?? model.controller.position, duration)
+            let duration = model.shownDuration
+            let position = min(scrubbing ?? model.shownPosition, duration)
             VStack(spacing: 4) {
                 Slider(value: Binding(get: { position }, set: { scrubbing = $0 }),
                        in: 0...max(duration, 0.001)) { editing in
                     guard !editing, let target = scrubbing else { return }
-                    model.command {
-                        await $0.seek(to: target)
-                        await MainActor.run { scrubbing = nil }
-                    }
+                    model.seek(to: target) { scrubbing = nil }
                 }
                 .accessibilityLabel("Vị trí phát")
                 .accessibilityValue(String(localized: "\(time(position)) trên \(time(duration))"))
@@ -114,17 +116,18 @@ struct NowPlayingView: View {
             }
             .foregroundStyle(shuffled ? Theme.accent : Theme.secondary)
             .font(.title3)
+            .disabled(onSpeaker)
             .accessibilityValue(shuffled ? String(localized: "Bật") : String(localized: "Tắt"))
             Spacer()
-            Button("Bài trước", systemImage: "backward.fill") { model.command { await $0.previous() } }
+            Button("Bài trước", systemImage: "backward.fill") { model.playPrevious() }
             Spacer()
-            Button(model.playback.wantsToPlay ? String(localized: "Tạm dừng") : String(localized: "Phát"),
-                   systemImage: model.playback.wantsToPlay ? "pause.circle.fill" : "play.circle.fill") {
-                model.command { await $0.toggle() }
+            Button(model.shownIsPlaying ? String(localized: "Tạm dừng") : String(localized: "Phát"),
+                   systemImage: model.shownIsPlaying ? "pause.circle.fill" : "play.circle.fill") {
+                model.togglePlay()
             }
             .font(.system(size: 64))
             Spacer()
-            Button("Bài sau", systemImage: "forward.fill") { model.command { await $0.next() } }
+            Button("Bài sau", systemImage: "forward.fill") { model.playNext() }
             Spacer()
             Button(String(localized: "Lặp lại"), systemImage: repeatMode == .one ? "repeat.1" : "repeat") {
                 let next: RepeatMode = switch repeatMode {
@@ -136,6 +139,7 @@ struct NowPlayingView: View {
             }
             .foregroundStyle(repeatMode == .off ? Theme.secondary : Theme.accent)
             .font(.title3)
+            .disabled(onSpeaker)
             .accessibilityValue(repeatMode == .off ? String(localized: "Tắt") : repeatMode == .all ? String(localized: "Cả danh sách") : String(localized: "Một bài"))
         }
         .labelStyle(.iconOnly)
@@ -146,15 +150,20 @@ struct NowPlayingView: View {
     private var technical: some View {
         TimelineView(.periodic(from: .now, by: 1)) { _ in
             VStack(spacing: 4) {
-                if let format = model.playback.format, let track {
+                if onSpeaker {
+                    Text("Loa tự tải file, chất âm do loa quyết định.")
+                    if model.speaker.status.problem != nil {
+                        Text("Loa đang gặp lỗi. Xem trong \"Loa trong mạng\".").foregroundStyle(.orange)
+                    }
+                } else if let format = model.playback.format, let track {
                     let depth = format.integerBits.map { "\($0)-bit " } ?? ""
                     Text("\(track.url.pathExtension.uppercased()) · \(depth)\(kHz(format.sampleRate))")
                 }
-                if let output = model.controller.outputInfo {
+                if !onSpeaker, let output = model.controller.outputInfo {
                     Text("Đầu ra: \(output.routeName) · \(kHz(output.sampleRate))")
                     if output.underruns > 0 { Text("Số lần hụt dữ liệu: \(output.underruns)") }
                 }
-                if let problem = model.playback.problem { Text(problem).foregroundStyle(.orange) }
+                if !onSpeaker, let problem = model.playback.problem { Text(problem).foregroundStyle(.orange) }
             }
             .font(.footnote.monospacedDigit())
             .foregroundStyle(Theme.secondary)
@@ -195,6 +204,7 @@ struct AudioInfoView: View {
                             Text("Chưa mở bài nào")
                         }
                     }
+                    SpectrumSection(model: model)
                     Section {
                         if let output {
                             row(String(localized: "Thiết bị"), output.routeName)

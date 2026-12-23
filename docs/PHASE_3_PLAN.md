@@ -13,6 +13,8 @@ Yêu cầu của chủ dự án 22/12/2026: SMB, UPnP/DLNA, hoàn thiện bản 
 
 ## Giới hạn đã biết
 
+- Phổ tần (màn "Thông tin âm thanh") là spectrogram kiểu Spek trên toàn bộ file, thang 0 đến -120 dB, trộn hai kênh làm một. Bài trực tuyến chỉ đo khi bấm "Tính phổ tần" và phải tải hết file.
+- Ẩn thư mục ghi theo đường dẫn: đổi tên thư mục ở nguồn thì nó hiện lại. Trong "Được chia sẻ với tôi", chỉ ẩn được ngay khi duyệt ở cấp đầu; cấp sâu hơn ẩn trong mục Thư mục của thư viện.
 - Link đã lưu: mọi link https tới file nhạc đều lưu được; chỉ link Google Drive thêm được vào thư viện, và cần đăng nhập hoặc API key.
 - Quét thư mục đám mây: thư mục con không mở được thì bỏ qua, và lần quét đó không xoá bài nào. Chưa thử với "Được chia sẻ với tôi" trên tài khoản thật.
 - Nguồn trong mạng (máy chủ NAS/UPnP, thư mục SMB thêm qua app Tệp) không trả lời thì nhạc của nó tạm ẩn khỏi thư viện; playlist vẫn giữ. Kiểm tra khi mở app, khi mạng đổi và mỗi 30 giây. Nhạc đám mây không bị ẩn khi mất Internet. Chưa thử với thư mục SMB thật.

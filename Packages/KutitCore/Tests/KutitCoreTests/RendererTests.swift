@@ -10,6 +10,7 @@ private final class FakeSpeaker: @unchecked Sendable {
     var state = "STOPPED"
     var time = "0:00:00"
     var uri = ""
+    var volume = 30
     var refusing: Set<String> = []
 
     func send(_ request: URLRequest) throws -> Data {
@@ -22,7 +23,11 @@ private final class FakeSpeaker: @unchecked Sendable {
         if action == "SetAVTransportURI" {
             uri = XMLTree.parse(request.httpBody!)!.all("CurrentURI").first!.value
         }
+        if action == "SetVolume" {
+            volume = Int(XMLTree.parse(request.httpBody!)!.all("DesiredVolume").first!.value)!
+        }
         let body = switch action {
+        case "GetVolume": "<CurrentVolume>\(volume)</CurrentVolume>"
         case "GetTransportInfo": "<CurrentTransportState>\(state)</CurrentTransportState>"
         case "GetPositionInfo":
             "<TrackDuration>0:03:00</TrackDuration><RelTime>\(time)</RelTime><TrackURI>\(UPnP.escaped(uri))</TrackURI>"
@@ -106,4 +111,67 @@ private func session(_ speaker: FakeSpeaker) -> SpeakerSession {
     await session.play(at: 0)
     #expect(await session.status.problem == .refused)
     #expect(!speaker.actions.contains("Play"))
+}
+
+@Test func seeksInTheCurrentSongAndStaysPutWhenTheSpeakerCannot() async {
+    let speaker = FakeSpeaker()
+    let session = session(speaker)
+    await session.play(at: 0)
+    speaker.state = "PLAYING"
+    await session.refresh()
+    await session.seek(to: 75.6)
+    #expect(speaker.actions.last == "Seek")
+    #expect(speaker.bodies.last!.contains("<Unit>REL_TIME</Unit><Target>0:01:15</Target>"))
+    #expect(await session.status.position == 75)
+    // Past the end is the end.
+    await session.seek(to: 999)
+    #expect(await session.status.position == 180)
+
+    speaker.refusing = ["Seek"]
+    await session.seek(to: 10)
+    #expect(await session.status.position == 180)
+    #expect(await session.status.problem == nil)
+}
+
+@Test func takesUpASpeakerThatIsAlreadyOnOneOfTheSongsWithoutTellingItAnything() async {
+    let speaker = FakeSpeaker()
+    let session = session(speaker)
+    speaker.uri = songs[1].url.absoluteString
+    speaker.time = "0:01:10"
+    // Stopped, or on something else: left alone.
+    #expect(await session.adopt() == false)
+    speaker.state = "PLAYING"
+    speaker.uri = "http://192.168.1.9/other.mp3"
+    #expect(await session.adopt() == false)
+
+    speaker.uri = songs[1].url.absoluteString
+    #expect(await session.adopt())
+    let status = await session.status
+    #expect(status.index == 1 && status.isPlaying && status.position == 70 && status.duration == 180)
+    #expect(speaker.actions.allSatisfy { $0.hasPrefix("Get") })
+}
+
+@Test func setsTheVolumeOnlyWhenAskedAndOnlyOnASpeakerThatHasOne() async {
+    let speaker = FakeSpeaker()
+    let loud = MediaRenderer(name: "Loa", control: renderer.control,
+                             rendering: URL(string: "http://192.168.1.5/rc")!)
+    let session = SpeakerSession(renderer: loud, songs: songs) { try speaker.send($0) }
+    await session.play(at: 0)
+    await session.refreshVolume()
+    #expect(!speaker.actions.contains("SetVolume"))
+    #expect(await session.status.volume == 30)
+    await session.setVolume(140)
+    #expect(speaker.volume == 100)
+    #expect(speaker.bodies.last!.contains("<Channel>Master</Channel><DesiredVolume>100</DesiredVolume>"))
+    // The next song keeps showing it.
+    await session.next()
+    #expect(await session.status.volume == 100)
+
+    speaker.refusing = ["SetVolume"]
+    await session.setVolume(10)
+    #expect(await session.status.volume == 100)
+
+    let mute = SpeakerSession(renderer: renderer, songs: songs) { try speaker.send($0) }
+    await mute.setVolume(50)
+    #expect(await mute.status.volume == nil)
 }

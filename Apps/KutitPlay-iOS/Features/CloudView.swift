@@ -34,7 +34,7 @@ struct CloudView: View {
             .toolbar { Button("Xong") { dismiss() } }
         }
         .safeAreaInset(edge: .bottom) {
-            if model.playback.track != nil { PlayerBar(model: model) }
+            if model.shownTrack != nil { PlayerBar(model: model) }
         }
         .alert("Thông báo", isPresented: Binding(get: { model.message != nil },
                                                 set: { if !$0 { model.message = nil } })) {
@@ -100,7 +100,8 @@ struct CloudFolderView: View {
                     model.addToLibrary(folder, from: provider)
                 }
             }
-            ForEach(items ?? []) { item in
+            ForEach(shown) { item in
+            Group {
             if item.isFolder {
                 NavigationLink {
                     CloudFolderView(model: model, provider: provider, folder: item)
@@ -113,6 +114,15 @@ struct CloudFolderView: View {
                 }
             }
             }
+            .swipeActions {
+                if isSharedWithMe {
+                    Button("Ẩn", systemImage: "eye.slash") {
+                        model.hide(HiddenFolder(key: hidingKey(item), name: item.name))
+                    }
+                }
+            }
+            }
+            if isSharedWithMe { HiddenRows(model: model, folders: hiddenHere) }
         }
         .scrollContentBackground(.hidden)
         .background(Theme.background)
@@ -145,9 +155,27 @@ struct CloudFolderView: View {
         }
     }
 
+    private var isSharedWithMe: Bool { folder?.id == CloudAPI.sharedWithMeID }
+
+    private func hidingKey(_ item: CloudItem) -> String {
+        HiddenPaths.key(source: CloudAPI.sharedWithMeID, path: item.fileName)
+    }
+
+    private var hiddenHere: [HiddenFolder] {
+        let keys = Set((items ?? []).map(hidingKey))
+        return model.hiddenFolders.filter { keys.contains($0.key) }
+    }
+
+    private var shown: [CloudItem] {
+        let all = items ?? []
+        guard isSharedWithMe else { return all }
+        let hidden = Set(model.hiddenFolders.map(\.key))
+        return all.filter { !hidden.contains(hidingKey($0)) }
+    }
+
     /// The playable files of this folder, in listed order.
     private var audio: [CloudItem] {
-        (items ?? []).filter { !$0.isFolder && model.isAudio($0.name) }
+        shown.filter { !$0.isFolder && model.isAudio($0.name) }
     }
 }
 
@@ -170,7 +198,7 @@ struct LinkedFolderView: View {
                 }
         }
         .safeAreaInset(edge: .bottom) {
-            if model.playback.track != nil { PlayerBar(model: model) }
+            if model.shownTrack != nil { PlayerBar(model: model) }
         }
     }
 }

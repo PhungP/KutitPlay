@@ -8,6 +8,8 @@ struct TrackList: View {
     var numbered = false
     /// Listed above the tracks when browsing by folder.
     var subfolders: [(name: String, destination: Destination)] = []
+    var hideFolder: ((String) -> Void)?
+    var hidden: [HiddenFolder] = []
     @State private var namingFor: Track?
     @State private var newName = ""
 
@@ -17,8 +19,15 @@ struct TrackList: View {
                 NavigationLink(value: folder.destination) {
                     Label(folder.name, systemImage: "folder").foregroundStyle(Theme.text)
                 }
+                .swipeActions {
+                    if let hideFolder { Button("Ẩn", systemImage: "eye.slash") { hideFolder(folder.name) } }
+                }
+                .contextMenu {
+                    if let hideFolder { Button("Ẩn khỏi thư viện", systemImage: "eye.slash") { hideFolder(folder.name) } }
+                }
                 .listRowBackground(Theme.surface)
             }
+            HiddenRows(model: model, folders: hidden)
             ForEach(tracks) { track in
             Button { model.play(track, in: tracks) } label: {
                 TrackRow(model: model, track: track, numbered: numbered)

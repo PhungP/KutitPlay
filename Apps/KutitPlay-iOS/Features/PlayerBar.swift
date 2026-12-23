@@ -9,19 +9,19 @@ struct PlayerBar: View {
     var body: some View {
         VStack(spacing: 0) {
             TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-                let duration = model.playback.format?.duration ?? 0
-                ProgressView(value: min(model.controller.position, duration), total: max(duration, 0.001))
+                let duration = model.shownDuration
+                ProgressView(value: min(model.shownPosition, duration), total: max(duration, 0.001))
             }
             .accessibilityHidden(true)
             HStack(spacing: 16) {
                 Button { showingNowPlaying = true } label: { summary }
                     .buttonStyle(.plain)
                     .accessibilityHint("Mở màn hình đang phát")
-                Button(model.playback.wantsToPlay ? String(localized: "Tạm dừng") : String(localized: "Phát"),
-                       systemImage: model.playback.wantsToPlay ? "pause.fill" : "play.fill") {
-                    model.command { await $0.toggle() }
+                Button(model.shownIsPlaying ? String(localized: "Tạm dừng") : String(localized: "Phát"),
+                       systemImage: model.shownIsPlaying ? "pause.fill" : "play.fill") {
+                    model.togglePlay()
                 }
-                Button("Bài sau", systemImage: "forward.fill") { model.command { await $0.next() } }
+                Button("Bài sau", systemImage: "forward.fill") { model.playNext() }
             }
             .labelStyle(.iconOnly)
             .font(.title2)
@@ -34,13 +34,13 @@ struct PlayerBar: View {
 
     private var summary: some View {
         HStack(spacing: 12) {
-            ArtworkView(url: model.nowPlaying?.artwork.map(model.artwork.url), side: 48)
+            ArtworkView(url: model.shownTrack?.artwork.map(model.artwork.url), side: 48)
             VStack(alignment: .leading) {
-                Text(model.nowPlaying?.title ?? "").font(.system(.headline, design: .serif))
+                Text(model.shownTrack?.title ?? "").font(.system(.headline, design: .serif))
                 Text(model.speaker.renderer.map { String(localized: "Đang phát ra \($0.name)") }
-                     ?? model.playback.problem ?? model.nowPlaying?.metadata.artist ?? "")
+                     ?? model.playback.problem ?? model.shownTrack?.metadata.artist ?? "")
                     .font(.subheadline)
-                    .foregroundStyle(model.playback.problem == nil ? Theme.secondary : .orange)
+                    .foregroundStyle(model.playback.problem == nil || model.speaker.track != nil ? Theme.secondary : .orange)
             }
             .lineLimit(1)
             Spacer(minLength: 0)

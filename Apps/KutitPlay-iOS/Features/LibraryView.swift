@@ -30,7 +30,7 @@ struct LibraryView: View {
                 Text(status).font(.caption).foregroundStyle(Theme.secondary).padding(8)
                     .frame(maxWidth: .infinity).background(Theme.surface)
             }
-            if model.playback.track != nil { PlayerBar(model: model) }
+            if model.shownTrack != nil { PlayerBar(model: model) }
         }
         .background(Theme.background)
     }
@@ -123,11 +123,11 @@ struct LibraryView: View {
     }
 
     @ViewBuilder private var empty: some View {
-        if !model.hiddenSources.isEmpty {
+        if !model.hiddenSources.isEmpty || !model.hiddenFolders.isEmpty {
             ContentUnavailableView {
                 Label("Không có nhạc để hiện", systemImage: "eye.slash")
             } description: {
-                Text("Một số nguồn đang ẩn.")
+                Text("Một số nguồn hoặc thư mục đang ẩn.")
             } actions: {
                 Button("Nguồn nhạc: hiện, ẩn") { showingFolders = true }
             }
