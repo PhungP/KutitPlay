@@ -1,21 +1,25 @@
 import Foundation
 
 /// A UPnP/DLNA speaker or streamer on the local network.
-public struct MediaRenderer: Identifiable, Hashable, Sendable {
+public struct MediaRenderer: Identifiable, Hashable, Sendable, Codable {
     public let name: String
     /// Its AVTransport control address.
     public let control: URL
 
-    public init(name: String, control: URL) {
+    /// Its RenderingControl address; nil when its volume cannot be set from here.
+    public let rendering: URL?
+
+    public init(name: String, control: URL, rendering: URL? = nil) {
         self.name = name
         self.control = control
+        self.rendering = rendering
     }
 
     public var id: URL { control }
 }
 
 /// A song as handed to a speaker, which fetches the file itself.
-public struct RendererSong: Hashable, Sendable {
+public struct RendererSong: Hashable, Sendable, Codable {
     public let url: URL
     public let title: String
     public let artist: String?
@@ -32,26 +36,44 @@ public struct RendererSong: Hashable, Sendable {
 }
 
 /// AVTransport: the part of UPnP that tells a speaker what to play.
-/// Volume is deliberately left alone: it stays wherever the speaker has it.
+/// Volume stays wherever the speaker has it until the user moves it from here.
 public enum AVTransport {
     private static let service = "urn:schemas-upnp-org:service:AVTransport:1"
 
+    private static let rendering = "urn:schemas-upnp-org:service:RenderingControl:1"
+
     /// Nil when the device cannot be told what to play.
     public static func renderer(description: Data, at location: URL) -> MediaRenderer? {
-        guard let root = XMLTree.parse(description),
-              let service = root.all("service").first(where: {
-                  $0.text("serviceType")?.contains(":service:AVTransport:") == true
-              }),
-              let path = service.text("controlURL") else { return nil }
+        guard let root = XMLTree.parse(description) else { return nil }
         let base = root.text("URLBase").flatMap { URL(string: $0) } ?? location
-        guard let control = URL(string: path, relativeTo: base)?.absoluteURL,
-              UPnP.isWeb(control), control.host() == location.host() else { return nil }
+        func control(_ kind: String) -> URL? {
+            guard let service = root.all("service").first(where: {
+                      $0.text("serviceType")?.contains(":service:\(kind):") == true
+                  }),
+                  let path = service.text("controlURL"),
+                  let url = URL(string: path, relativeTo: base)?.absoluteURL,
+                  UPnP.isWeb(url), url.host() == location.host() else { return nil }
+            return url
+        }
+        guard let transport = control("AVTransport") else { return nil }
         let name = root.all("device").first?.text("friendlyName")
-        return MediaRenderer(name: name ?? location.host() ?? "", control: control)
+        return MediaRenderer(name: name ?? location.host() ?? "", control: transport,
+                             rendering: control("RenderingControl"))
+    }
+
+    /// Nil when the speaker offers no volume control.
+    static func volume(_ renderer: MediaRenderer, _ action: String, _ arguments: String = "") -> URLRequest? {
+        renderer.rendering.map {
+            soap($0, rendering, action, "<Channel>Master</Channel>" + arguments)
+        }
     }
 
     static func request(_ renderer: MediaRenderer, _ action: String, _ arguments: String = "") -> URLRequest {
-        var request = URLRequest(url: renderer.control, timeoutInterval: 8)
+        soap(renderer.control, service, action, arguments)
+    }
+
+    private static func soap(_ url: URL, _ service: String, _ action: String, _ arguments: String) -> URLRequest {
+        var request = URLRequest(url: url, timeoutInterval: 8)
         request.httpMethod = "POST"
         request.setValue("text/xml; charset=\"utf-8\"", forHTTPHeaderField: "Content-Type")
         request.setValue("\"\(service)#\(action)\"", forHTTPHeaderField: "SOAPACTION")
@@ -90,6 +112,8 @@ public actor SpeakerSession {
         public var isPlaying = false
         public var position = 0.0
         public var duration = 0.0
+        /// 0 to 100 as the speaker reports it; nil until it has.
+        public var volume: Int?
         public var problem: Problem?
 
         public init(index: Int = 0, isPlaying: Bool = false, duration: Double = 0) {
@@ -113,6 +137,7 @@ public actor SpeakerSession {
     private var started = false
     private var waiting = 0
     private var failures = 0
+    private var volumeGeneration = 0
 
     public init(renderer: MediaRenderer, songs: [RendererSong], send: @escaping Send) {
         self.renderer = renderer
@@ -124,7 +149,9 @@ public actor SpeakerSession {
         guard songs.indices.contains(index) else { return }
         generation += 1
         let mine = generation
+        let volume = status.volume
         status = Status(index: index, isPlaying: true, duration: songs[index].duration ?? 0)
+        status.volume = volume
         (started, waiting, failures) = (false, 0, 0)
         // Many speakers refuse a new song while one is playing; refusing to stop nothing is fine.
         _ = try? await send(AVTransport.request(renderer, "Stop"))
@@ -156,11 +183,70 @@ public actor SpeakerSession {
         }
     }
 
+    /// Moves to a place in the current song. A speaker that cannot is left where it is.
+    public func seek(to seconds: Double) async {
+        guard status.problem == nil, started || status.isPlaying else { return }
+        generation += 1
+        let mine = generation
+        let before = status.position
+        let target = Int(max(0, status.duration > 0 ? min(seconds, status.duration) : seconds))
+        status.position = Double(target)
+        let time = String(format: "%d:%02d:%02d", target / 3600, target / 60 % 60, target % 60)
+        do {
+            _ = try await send(AVTransport.request(renderer, "Seek", "<Unit>REL_TIME</Unit><Target>\(time)</Target>"))
+        } catch {
+            if mine == generation { status.position = before }
+        }
+    }
+
     public func stop() async {
         generation += 1
         status.isPlaying = false
         started = false
         _ = try? await send(AVTransport.request(renderer, "Stop"))
+    }
+
+    /// Takes up a speaker that is already on one of these songs, after the app was away.
+    /// Only asks; nothing on the speaker changes. False when it is on none of them.
+    public func adopt() async -> Bool {
+        let mine = generation
+        guard let answer = try? await send(AVTransport.request(renderer, "GetTransportInfo")),
+              let position = try? await send(AVTransport.request(renderer, "GetPositionInfo")),
+              let state = XMLTree.parse(answer)?.all("CurrentTransportState").first?.value,
+              ["PLAYING", "PAUSED_PLAYBACK", "TRANSITIONING"].contains(state),
+              let info = XMLTree.parse(position), let playing = info.text("TrackURI"),
+              let index = songs.firstIndex(where: { Self.same(playing, $0.url) }),
+              mine == generation else { return false }
+        status.index = index
+        status.isPlaying = state != "PAUSED_PLAYBACK"
+        status.position = info.text("RelTime").flatMap(UPnP.seconds) ?? 0
+        status.duration = info.text("TrackDuration").flatMap(UPnP.seconds) ?? songs[index].duration ?? 0
+        status.problem = nil
+        (started, waiting, failures) = (true, 0, 0)
+        return true
+    }
+
+    public func refreshVolume() async {
+        let mine = volumeGeneration
+        guard let request = AVTransport.volume(renderer, "GetVolume"), let answer = try? await send(request),
+              let value = XMLTree.parse(answer)?.all("CurrentVolume").first.flatMap({ Int($0.value) }),
+              mine == volumeGeneration else { return }
+        status.volume = value
+    }
+
+    public func setVolume(_ value: Int) async {
+        let value = min(max(value, 0), 100)
+        guard let request = AVTransport.volume(renderer, "SetVolume", "<DesiredVolume>\(value)</DesiredVolume>")
+        else { return }
+        volumeGeneration += 1
+        let mine = volumeGeneration
+        let before = status.volume
+        status.volume = value
+        do {
+            _ = try await send(request)
+        } catch {
+            if mine == volumeGeneration { status.volume = before }
+        }
     }
 
     public func refresh() async {

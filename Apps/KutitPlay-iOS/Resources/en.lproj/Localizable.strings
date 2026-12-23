@@ -198,3 +198,8 @@
 "Thu gọn mục đã ẩn" = "Collapse Hidden Items";
 "Hiện mục đã ẩn (%lld)" = "Show Hidden Items (%lld)";
 "Một số nguồn hoặc thư mục đang ẩn." = "Some sources or folders are hidden.";
+"Loa tự tải file, chất âm do loa quyết định." = "The speaker fetches the file itself and decides the sound.";
+"Loa đang gặp lỗi. Xem trong \"Loa trong mạng\"." = "The speaker has a problem. See \"Speakers on Network\".";
+"Giảm âm lượng loa" = "Lower Speaker Volume";
+"Tăng âm lượng loa" = "Raise Speaker Volume";
+"Âm lượng loa" = "Speaker Volume";

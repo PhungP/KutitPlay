@@ -46,7 +46,7 @@ struct NetworkView: View {
             .toolbar { Button("Xong") { dismiss() } }
         }
         .safeAreaInset(edge: .bottom) {
-            if model.playback.track != nil { PlayerBar(model: model) }
+            if model.shownTrack != nil { PlayerBar(model: model) }
         }
         .task { await scan() }
         .alert("Thông báo", isPresented: Binding(get: { model.message != nil },

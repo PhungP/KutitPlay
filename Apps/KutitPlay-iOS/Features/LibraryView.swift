@@ -30,7 +30,7 @@ struct LibraryView: View {
                 Text(status).font(.caption).foregroundStyle(Theme.secondary).padding(8)
                     .frame(maxWidth: .infinity).background(Theme.surface)
             }
-            if model.playback.track != nil { PlayerBar(model: model) }
+            if model.shownTrack != nil { PlayerBar(model: model) }
         }
         .background(Theme.background)
     }

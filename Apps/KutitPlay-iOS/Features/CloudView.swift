@@ -34,7 +34,7 @@ struct CloudView: View {
             .toolbar { Button("Xong") { dismiss() } }
         }
         .safeAreaInset(edge: .bottom) {
-            if model.playback.track != nil { PlayerBar(model: model) }
+            if model.shownTrack != nil { PlayerBar(model: model) }
         }
         .alert("Thông báo", isPresented: Binding(get: { model.message != nil },
                                                 set: { if !$0 { model.message = nil } })) {
@@ -198,7 +198,7 @@ struct LinkedFolderView: View {
                 }
         }
         .safeAreaInset(edge: .bottom) {
-            if model.playback.track != nil { PlayerBar(model: model) }
+            if model.shownTrack != nil { PlayerBar(model: model) }
         }
     }
 }

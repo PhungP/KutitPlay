@@ -107,6 +107,7 @@ final class AppModel {
             resolveFolders()
             await reloadTracks()  // show the saved index before looking for changes
             await restoreQueue()
+            Task { await speaker.reconnect() }
             await checkSources()
             await rescan()
         }
@@ -581,6 +582,7 @@ final class AppModel {
         Task {
             let current = await controller.snapshot
             var songs: [RendererSong] = []
+            var sent: [Track] = []
             var start: Int?
             for (position, queued) in await controller.upcoming.enumerated() {
                 let track = latest(queued)
@@ -590,13 +592,14 @@ final class AppModel {
                                           fileExtension: track.url.pathExtension.isEmpty
                                               ? (track.ref.path as NSString).pathExtension : track.url.pathExtension,
                                           duration: track.metadata.duration))
+                sent.append(track)
             }
             guard let start else {
                 message = String(localized: "Mở một bài từ máy chủ NAS/UPnP trước, rồi chọn loa.")
                 return
             }
             await controller.pause()
-            await speaker.start(on: renderer, songs: songs, at: start)
+            await speaker.start(on: renderer, songs: songs, tracks: sent, at: start)
         }
     }
 

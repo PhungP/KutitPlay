@@ -90,7 +90,7 @@ struct LinksView: View {
             .toolbar { Button("Xong") { dismiss() } }
         }
         .safeAreaInset(edge: .bottom) {
-            if model.playback.track != nil { PlayerBar(model: model) }
+            if model.shownTrack != nil { PlayerBar(model: model) }
         }
         .sheet(item: $model.linkedFolder) { LinkedFolderView(model: model, folder: $0) }
         .alert("Thông báo", isPresented: Binding(get: { model.message != nil && model.linkedFolder == nil },
