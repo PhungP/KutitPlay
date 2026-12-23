@@ -75,9 +75,16 @@ struct LibraryView: View {
         }
     }
 
+    private var logo: some View {
+        Image("Logo").resizable().frame(width: 36, height: 36).accessibilityHidden(true)
+    }
+
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            Image("Logo").resizable().frame(width: 32, height: 32).accessibilityHidden(true)
+        // The bare mark: iOS 26 would otherwise put a round glass plate behind it.
+        if #available(iOS 26, *) {
+            ToolbarItem(placement: .topBarLeading) { logo }.sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: .topBarLeading) { logo }
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
             NavigationLink(value: Destination.playlists) {
