@@ -88,9 +88,23 @@ public enum AVTransport {
     }
 
     static func setSong(_ renderer: MediaRenderer, _ song: RendererSong) -> URLRequest {
+        request(renderer, "SetAVTransportURI", arguments(song, "Current"))
+    }
+
+    /// The song to go on to by itself, so that it does not wait for the app. Not every speaker can.
+    static func setNext(_ renderer: MediaRenderer, _ song: RendererSong) -> URLRequest {
+        request(renderer, "SetNextAVTransportURI", arguments(song, "Next"))
+    }
+
+    /// What a speaker is told a file is.
+    public static func mimeType(_ fileExtension: String) -> String {
         let mimes = ["flac": "audio/flac", "wav": "audio/wav", "aif": "audio/aiff", "aiff": "audio/aiff",
                      "mp3": "audio/mpeg", "m4a": "audio/mp4", "aac": "audio/aac"]
-        let mime = mimes[song.fileExtension.lowercased()] ?? "application/octet-stream"
+        return mimes[fileExtension.lowercased()] ?? "application/octet-stream"
+    }
+
+    private static func arguments(_ song: RendererSong, _ prefix: String) -> String {
+        let mime = mimeType(song.fileExtension)
         let artist = song.artist.map { "<upnp:artist>\(UPnP.escaped($0))</upnp:artist>" } ?? ""
         let didl = """
             <DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" \
@@ -99,13 +113,14 @@ public enum AVTransport {
             <upnp:class>object.item.audioItem.musicTrack</upnp:class>\
             <res protocolInfo="http-get:*:\(mime):*">\(UPnP.escaped(song.url.absoluteString))</res></item></DIDL-Lite>
             """
-        return request(renderer, "SetAVTransportURI", "<CurrentURI>\(UPnP.escaped(song.url.absoluteString))</CurrentURI>"
-            + "<CurrentURIMetaData>\(UPnP.escaped(didl))</CurrentURIMetaData>")
+        return "<\(prefix)URI>\(UPnP.escaped(song.url.absoluteString))</\(prefix)URI>"
+            + "<\(prefix)URIMetaData>\(UPnP.escaped(didl))</\(prefix)URIMetaData>"
     }
 }
 
 /// Plays a list on one speaker. The speaker is asked now and then what it is doing (`refresh`),
-/// and is given the next song when one has played to its end.
+/// and is given the song after the current one in advance; one that cannot take it is sent the next
+/// song when one has played to its end.
 public actor SpeakerSession {
     public struct Status: Equatable, Sendable {
         public var index = 0
@@ -138,6 +153,10 @@ public actor SpeakerSession {
     private var waiting = 0
     private var failures = 0
     private var volumeGeneration = 0
+    /// The song the speaker has accepted to go on to by itself.
+    private var queued: Int?
+    /// The speaker was taken up again and has not yet been told what follows.
+    private var needsNext = false
 
     public init(renderer: MediaRenderer, songs: [RendererSong], send: @escaping Send) {
         self.renderer = renderer
@@ -152,7 +171,7 @@ public actor SpeakerSession {
         let volume = status.volume
         status = Status(index: index, isPlaying: true, duration: songs[index].duration ?? 0)
         status.volume = volume
-        (started, waiting, failures) = (false, 0, 0)
+        (started, waiting, failures, queued, needsNext) = (false, 0, 0, nil, false)
         // Many speakers refuse a new song while one is playing; refusing to stop nothing is fine.
         _ = try? await send(AVTransport.request(renderer, "Stop"))
         do {
@@ -161,8 +180,18 @@ public actor SpeakerSession {
             guard mine == generation else { return }
             _ = try await send(AVTransport.request(renderer, "Play", "<Speed>1</Speed>"))
         } catch {
-            fail(.refused, ifStill: mine)
+            return fail(.refused, ifStill: mine)
         }
+        await queueNext(ifStill: mine)
+    }
+
+    private func queueNext(ifStill mine: Int) async {
+        let next = status.index + 1
+        // The same file twice in a row could not be told apart from the first.
+        guard mine == generation, songs.indices.contains(next), songs[next].url != songs[status.index].url,
+              (try? await send(AVTransport.setNext(renderer, songs[next]))) != nil,
+              mine == generation else { return }
+        queued = next
     }
 
     public func next() async { await play(at: status.index + 1) }
@@ -222,7 +251,7 @@ public actor SpeakerSession {
         status.position = info.text("RelTime").flatMap(UPnP.seconds) ?? 0
         status.duration = info.text("TrackDuration").flatMap(UPnP.seconds) ?? songs[index].duration ?? 0
         status.problem = nil
-        (started, waiting, failures) = (true, 0, 0)
+        (started, waiting, failures, queued, needsNext) = (true, 0, 0, nil, true)
         return true
     }
 
@@ -269,7 +298,11 @@ public actor SpeakerSession {
         guard mine == generation else { return }
         failures = 0
         let playing = info.text("TrackURI")
-        if started, let playing, !Self.same(playing, songs[status.index].url) {
+        if let next = queued, let playing, Self.same(playing, songs[next].url) {
+            // The speaker went on by itself.
+            (status.index, status.position, status.duration) = (next, 0, songs[next].duration ?? 0)
+            (started, queued, needsNext) = (true, nil, true)
+        } else if started, let playing, !Self.same(playing, songs[status.index].url) {
             return fail(.takenOver, ifStill: mine)
         }
         if let length = info.text("TrackDuration").flatMap(UPnP.seconds), length > 0 { status.duration = length }
@@ -278,6 +311,10 @@ public actor SpeakerSession {
             started = true
             status.isPlaying = true
             if let time = info.text("RelTime").flatMap(UPnP.seconds) { status.position = time }
+            if needsNext {
+                needsNext = false
+                await queueNext(ifStill: mine)
+            }
         case "PAUSED_PLAYBACK":
             status.isPlaying = false
         case "STOPPED", "NO_MEDIA_PRESENT":

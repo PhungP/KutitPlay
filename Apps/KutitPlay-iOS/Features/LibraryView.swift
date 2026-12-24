@@ -17,6 +17,10 @@ struct LibraryView: View {
     @State private var showingLinks = false
     @State private var showingCloud = false
     @State private var showingNetwork = false
+    @State private var showingAbout = false
+    @Environment(\.verticalSizeClass) private var verticalSize
+
+    private var sideways: Bool { verticalSize == .compact }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -41,9 +45,12 @@ struct LibraryView: View {
             .overlay {
                 if model.library.tracks.isEmpty && model.scanStatus == nil { empty }
             }
-            .searchable(text: $query, prompt: "Tìm bài, nghệ sĩ, album")
+            // On its side the system's floating field covers too much of the list: a button opens a search page.
+            .modifier(SearchField(query: $query, shown: !sideways))
             .navigationDestination(for: Destination.self) { DestinationView(model: model, destination: $0) }
             .navigationTitle("KutitPlay")
+            .navigationBarTitleDisplayMode(sideways ? .inline : .automatic)
+            .onChange(of: sideways) { _, on in if on { query = "" } }
             .toolbar { toolbar }
             .refreshable { await model.rescan(includingCloud: true) }
             // One importer: SwiftUI does not reliably present two on the same view.
@@ -58,6 +65,7 @@ struct LibraryView: View {
             .sheet(isPresented: $showingCloud) { CloudView(model: model) }
             .sheet(isPresented: $showingNetwork) { NetworkView(model: model) }
             .sheet(isPresented: $showingLinks) { LinksView(model: model) }
+            .sheet(isPresented: $showingAbout) { AboutView() }
             // While the cloud sheet is up it shows the message itself.
             .alert("Thông báo", isPresented: Binding(get: { model.message != nil && !showingCloud && !showingNetwork && !showingLinks },
                                                     set: { if !$0 { model.message = nil } })) {
@@ -78,7 +86,14 @@ struct LibraryView: View {
         } else {
             ToolbarItem(placement: .topBarLeading) { logo }
         }
+        // On its side the picker takes the title's place, saving a row.
+        if sideways && query.isEmpty {
+            ToolbarItem(placement: .principal) { sectionPicker.frame(maxWidth: 460) }
+        }
         ToolbarItemGroup(placement: .topBarTrailing) {
+            if sideways {
+                NavigationLink(value: Destination.search) { Label("Tìm kiếm", systemImage: "magnifyingglass") }
+            }
             NavigationLink(value: Destination.playlists) {
                 Label("Playlist", systemImage: "music.note.list")
             }
@@ -90,9 +105,16 @@ struct LibraryView: View {
                 Button("Máy chủ NAS, UPnP", systemImage: "server.rack") { showingNetwork = true }
                 Button("Nguồn nhạc: hiện, ẩn", systemImage: "folder") { showingFolders = true }
                 Button("Quét lại", systemImage: "arrow.clockwise") { Task { await model.rescan(includingCloud: true) } }
-                Button("Tạo file thử", systemImage: "waveform") { model.makeTestTones() }
+                Button("Giới thiệu", systemImage: "info.circle") { showingAbout = true }
             }
         }
+    }
+
+    private var sectionPicker: some View {
+        Picker("Xem theo", selection: $section) {
+            ForEach(Section.allCases, id: \.self) { Text(LocalizedStringKey($0.rawValue)) }
+        }
+        .pickerStyle(.segmented)
     }
 
     @ViewBuilder private var content: some View {
@@ -102,12 +124,7 @@ struct LibraryView: View {
                 .overlay { if found.isEmpty { ContentUnavailableView.search(text: query) } }
         } else {
             VStack(spacing: 0) {
-                Picker("Xem theo", selection: $section) {
-                    ForEach(Section.allCases, id: \.self) { Text(LocalizedStringKey($0.rawValue)) }
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal)
-                .padding(.bottom, 8)
+                if !sideways { sectionPicker.padding(.horizontal).padding(.bottom, 8) }
                 switch section {
                 case .albums: AlbumGrid(model: model)
                 case .artists:
@@ -142,7 +159,6 @@ struct LibraryView: View {
         } actions: {
             Button("Thêm thư mục") { pick(.folder) }
             Button("Nhập file") { pick(.files) }
-            Button("Tạo file thử (nhỏ tiếng)") { model.makeTestTones() }
         }
         }
     }
@@ -150,5 +166,14 @@ struct LibraryView: View {
     private func pick(_ kind: Picking) {
         picking = kind
         importing = true
+    }
+}
+
+private struct SearchField: ViewModifier {
+    @Binding var query: String
+    let shown: Bool
+
+    func body(content: Content) -> some View {
+        if shown { content.searchable(text: $query, prompt: "Tìm bài, nghệ sĩ, album") } else { content }
     }
 }

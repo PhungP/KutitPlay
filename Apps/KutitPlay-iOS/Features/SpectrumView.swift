@@ -66,7 +66,8 @@ private struct SpectrogramPlot: View {
     let spectrogram: Spectrogram
     let image: CGImage
 
-    private static let height: CGFloat = 240
+    @Environment(\.verticalSizeClass) private var verticalSize
+    private var height: CGFloat { verticalSize == .compact ? 170 : 240 }
     /// Silence to full scale.
     private static let palette: [(at: Double, red: Double, green: Double, blue: Double)] = [
         (0, 0, 0, 0), (0.17, 0, 0, 0.35), (0.35, 0.35, 0, 0.55), (0.55, 0.8, 0, 0.25),
@@ -104,11 +105,11 @@ private struct SpectrogramPlot: View {
         VStack(spacing: 4) {
             HStack(alignment: .top, spacing: 4) {
                 axis(frequencyTicks, width: 40)
-                Image(decorative: image, scale: 1).resizable().frame(height: Self.height)
+                Image(decorative: image, scale: 1).resizable().frame(height: height)
                 LinearGradient(stops: Self.palette.map {
                     .init(color: Color(red: $0.red, green: $0.green, blue: $0.blue), location: $0.at)
                 }, startPoint: .bottom, endPoint: .top)
-                    .frame(width: 8, height: Self.height)
+                    .frame(width: 8, height: height)
                 axis(stride(from: 0, through: -120, by: -20).map { (Double($0 + 120) / 120, "\($0)") }, width: 30)
             }
             // Under the picture only, between the two scales.
@@ -137,10 +138,10 @@ private struct SpectrogramPlot: View {
     private func axis(_ ticks: [(at: Double, label: String)], width: CGFloat) -> some View {
         ZStack {
             ForEach(ticks, id: \.at) { tick in
-                Text(tick.label).fixedSize().position(x: width / 2, y: Self.height * (1 - tick.at))
+                Text(tick.label).fixedSize().position(x: width / 2, y: height * (1 - tick.at))
             }
         }
-        .frame(width: width, height: Self.height)
+        .frame(width: width, height: height)
     }
 
     private var frequencyTicks: [(at: Double, label: String)] {

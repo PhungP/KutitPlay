@@ -15,6 +15,11 @@
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Tìm máy chủ nhạc NAS, UPnP trong mạng của bạn và phát nhạc từ đó.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_googlecast._tcp</string>
+		<string>_CC1AD845._googlecast._tcp</string>
+	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>

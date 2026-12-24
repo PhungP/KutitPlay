@@ -90,6 +90,7 @@ final class AppModel {
                 + error.localizedDescription
         }
         media = SystemMediaControls(model: self)
+        speaker.changed = { [weak self] in self?.updateMedia() }
         Task { [weak self, controller] in
             for await snapshot in await controller.snapshots() {
                 self?.playback = snapshot
@@ -107,6 +108,7 @@ final class AppModel {
             resolveFolders()
             await reloadTracks()  // show the saved index before looking for changes
             await restoreQueue()
+            if SpeakerOutput.lastWasCast { Cast.setUp(self) }
             Task { await speaker.reconnect() }
             await checkSources()
             await rescan()
@@ -130,9 +132,7 @@ final class AppModel {
 
     /// Lock Screen and Control Center.
     private func updateMedia() {
-        var shown = playback
-        shown.track = nowPlaying
-        media?.update(shown, position: controller.position)
+        media?.update()
     }
 
     // MARK: - Queue
@@ -586,7 +586,7 @@ final class AppModel {
             var start: Int?
             for (position, queued) in await controller.upcoming.enumerated() {
                 let track = latest(queued)
-                guard let url = await streams.speakerURL(track.url) else { continue }
+                guard let url = await streams.speakerURL(track.url, secure: Cast.isCast(renderer)) else { continue }
                 if position == current.queuePosition { start = songs.count }
                 songs.append(RendererSong(url: url, title: track.title, artist: track.metadata.artist,
                                           fileExtension: track.url.pathExtension.isEmpty
@@ -596,6 +596,8 @@ final class AppModel {
             }
             guard let start else {
                 message = String(localized: "Mở một bài từ máy chủ NAS/UPnP trước, rồi chọn loa.")
+                // Nothing to send: do not leave the device connected and silent.
+                if Cast.isCast(renderer) { Cast.end() }
                 return
             }
             await controller.pause()
@@ -812,13 +814,14 @@ final class AppModel {
         LibraryScanner.audioExtensions.contains((name as NSString).pathExtension.lowercased())
     }
 
-    func makeTestTones() {
+    /// A cover the user picked for these library tracks; nil goes back to the files' own.
+    func setCover(_ artwork: String?, for tracks: [Track]) {
         do {
-            try TestTones.write(to: documents)
+            try store?.setCover(artwork, for: tracks.map(\.ref))
         } catch {
-            message = String(localized: "Không tạo được file thử: \(error.localizedDescription)")
+            message = String(localized: "Không lưu được: \(error.localizedDescription)")
         }
-        Task { await rescan() }
+        Task { await reloadTracks() }
     }
 
     /// The list the track was chosen from becomes the queue.

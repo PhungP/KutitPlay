@@ -23,7 +23,7 @@ KutitPlay/
 └── docs/
 ```
 
-Phase 3 thêm `KutitNetwork` (SMB, UPnP). Phase 4 thêm `KutitAudioEngineMacOS` và app macOS.
+Phase 3 thêm `KutitNetwork` (SMB, UPnP). Phase 4 là giao diện iPad, dùng chung engine với iPhone (đổi từ macOS ngày 23/12/2026); `KutitAudioEngineMacOS` để sau.
 
 Phụ thuộc một chiều: `App → Core, Audio, Verification, EngineIOS`; `EngineIOS → Audio → Core`; `Verification → Core`. Core và Verification không import UIKit, AppKit, AVAudioSession.
 

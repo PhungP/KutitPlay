@@ -1,9 +1,32 @@
+import AVKit
 import KutitAudio
 import KutitCore
 import Observation
 import SwiftUI
 
-/// Sends songs to a UPnP/DLNA speaker instead of playing them here.
+/// One speaker playing a list: a UPnP/DLNA one (`SpeakerSession`) or a Cast one (`CastSpeaker`).
+protocol SpeakerDriver: AnyObject, Sendable {
+    var status: SpeakerSession.Status { get async }
+    func play(at index: Int) async
+    func next() async
+    func previous() async
+    func toggle() async
+    func seek(to seconds: Double) async
+    func stop() async
+    func adopt() async -> Bool
+    func refresh() async
+    func refreshVolume() async
+    func setVolume(_ value: Int) async
+}
+
+extension SpeakerSession: SpeakerDriver {}
+
+extension MediaRenderer {
+    /// The name with the way it is reached: one speaker can answer to several.
+    @MainActor var labelled: String { "\(name) · \(Cast.isCast(self) ? "Google Cast" : "UPnP/DLNA")" }
+}
+
+/// Sends songs to a speaker instead of playing them here.
 @MainActor
 @Observable
 final class SpeakerOutput {
@@ -13,8 +36,12 @@ final class SpeakerOutput {
     private(set) var songs: [RendererSong] = []
     /// The library tracks behind `songs`, in the same order.
     private var tracks: [Track] = []
-    private(set) var status = SpeakerSession.Status()
-    private var session: SpeakerSession?
+    private(set) var status = SpeakerSession.Status() {
+        didSet { if status != oldValue { changed?() } }
+    }
+    /// Told when what the speaker is doing changes, or it is let go.
+    @ObservationIgnored var changed: (() -> Void)?
+    private var session: (any SpeakerDriver)?
     private var polling: Task<Void, Never>?
     /// Goes up with every start and stop, so that a slow reconnection cannot undo one.
     private var turn = 0
@@ -35,6 +62,13 @@ final class SpeakerOutput {
 
     private static let savedKey = "speakerSession"
 
+    /// The app was last playing to a Cast device, so the SDK is needed to find it again.
+    static var lastWasCast: Bool {
+        UserDefaults.standard.data(forKey: savedKey)
+            .flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }
+            .map { Cast.isCast($0.renderer) } ?? false
+    }
+
     /// The track the speaker is on; nil when nothing is sent to one.
     var track: Track? { tracks.indices.contains(status.index) ? tracks[status.index] : nil }
 
@@ -54,7 +88,10 @@ final class SpeakerOutput {
     }
 
     func start(on renderer: MediaRenderer, songs: [RendererSong], tracks: [Track], at index: Int) async {
-        await stop()
+        // Going from Cast to UPnP ends the Cast connection. From one Cast device to another, the
+        // SDK has already moved over, and ending here would cut the new one.
+        if let old = self.renderer, Cast.isCast(old), !Cast.isCast(renderer) { Cast.end() }
+        await release()
         turn += 1
         let session = Self.session(renderer, songs)
         (self.session, self.renderer, self.songs, self.tracks) = (session, renderer, songs, tracks)
@@ -100,8 +137,9 @@ final class SpeakerOutput {
         UserDefaults.standard.set(data, forKey: Self.savedKey)
     }
 
-    private static func session(_ renderer: MediaRenderer, _ songs: [RendererSong]) -> SpeakerSession {
-        SpeakerSession(renderer: renderer, songs: songs) { request in
+    private static func session(_ renderer: MediaRenderer, _ songs: [RendererSong]) -> any SpeakerDriver {
+        if Cast.isCast(renderer) { return CastSpeaker(songs: songs) }
+        return SpeakerSession(renderer: renderer, songs: songs) { request in
             let (data, response) = try await URLSession.shared.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
             return data
@@ -109,8 +147,8 @@ final class SpeakerOutput {
     }
 
     /// Shows what the speaker is doing, about once a second.
-    private func watch(_ session: SpeakerSession,
-                       first: @escaping @Sendable (SpeakerSession) async -> Void) {
+    private func watch(_ session: any SpeakerDriver,
+                       first: @escaping @Sendable (any SpeakerDriver) async -> Void) {
         polling = Task { [weak self] in
             await first(session)
             while !Task.isCancelled {
@@ -125,7 +163,7 @@ final class SpeakerOutput {
     }
 
     /// Runs a command on the speaker and shows the result.
-    func command(_ action: @escaping @Sendable (SpeakerSession) async -> Void) {
+    func command(_ action: @escaping @Sendable (any SpeakerDriver) async -> Void) {
         guard let session else { return }
         Task {
             await action(session)
@@ -133,12 +171,21 @@ final class SpeakerOutput {
         }
     }
 
+    /// Lets the speaker go, and ends a Cast connection with it.
     func stop() async {
+        let cast = renderer.map(Cast.isCast) == true
+        await release()
+        if cast { Cast.end() }
+    }
+
+    /// Forgets the speaker without ending a Cast connection.
+    func release() async {
         turn += 1
         UserDefaults.standard.removeObject(forKey: Self.savedKey)
         guard let session else { return }
         polling?.cancel()
         (self.session, renderer, songs, tracks) = (nil, nil, [], [])
+        changed?()
         await session.stop()
     }
 }
@@ -189,9 +236,27 @@ struct SpeakerView: View {
             List {
                 if let renderer = speaker.renderer { playing(on: renderer) }
                 Section {
+                    HStack {
+                        Text("AirPlay")
+                        Spacer()
+                        AirPlayButton().frame(width: 28, height: 28)
+                    }
+                } footer: {
+                    Text("iPhone gửi âm thanh đến loa, nên phát được mọi bài, kể cả file trong máy; âm thanh đi qua xử lý của hệ thống. Khi đổi đầu ra, app tạm dừng: bấm Phát để nghe tiếp.")
+                }
+                Section {
+                    HStack {
+                        Text("Google Cast")
+                        Spacer()
+                        CastButton(model: model).frame(width: 28, height: 28)
+                    }
+                } footer: {
+                    Text("Chạm nút Cast để chọn thiết bị. Phát được nhạc từ máy chủ NAS/UPnP và link nhạc, chưa phát được file trong máy. Cast không hỗ trợ ALAC, AIFF. Thư viện Cast của Google tự gửi dữ liệu chẩn đoán và sử dụng cho Google.")
+                }
+                Section {
                     ForEach(speaker.found) { renderer in
                         Button { model.playOnSpeaker(renderer) } label: {
-                            Label(renderer.name, systemImage: "hifispeaker")
+                            Label(renderer.labelled, systemImage: "hifispeaker")
                         }
                     }
                     if speaker.scanning {
@@ -201,9 +266,9 @@ struct SpeakerView: View {
                         Button("Quét lại", systemImage: "arrow.clockwise") { Task { await speaker.scan() } }
                     }
                 } header: {
-                    Text("Loa tìm thấy")
+                    Text("Loa UPnP tìm thấy")
                 } footer: {
-                    Text("Chạm vào loa để phát bài đang mở ra loa đó, bằng âm lượng loa đang đặt. Chỉ gửi được nhạc từ máy chủ NAS/UPnP. Loa tự tải file, nên chất âm do loa quyết định. Giữ app mở để tự chuyển bài.")
+                    Text("Chạm vào loa để phát bài đang mở ra loa đó, bằng âm lượng loa đang đặt. Chỉ gửi được nhạc từ máy chủ NAS/UPnP. Loa tự tải file, nên chất âm do loa quyết định. Khi khoá máy, loa chỉ tự sang được bài kế nếu loa hỗ trợ; giữ app mở để nghe hết danh sách.")
                 }
             }
             .scrollContentBackground(.hidden)
@@ -223,7 +288,7 @@ struct SpeakerView: View {
     private func playing(on renderer: MediaRenderer) -> some View {
         let status = speaker.status
         let song = speaker.songs.indices.contains(status.index) ? speaker.songs[status.index] : nil
-        return Section(String(localized: "Đang phát ra \(renderer.name)")) {
+        return Section(String(localized: "Đang phát ra \(renderer.labelled)")) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(song?.title ?? "").font(.system(.headline, design: .serif))
                 if let problem = status.problem {
@@ -293,4 +358,17 @@ struct SpeakerVolume: View {
             dragged = nil
         }
     }
+}
+
+/// Apple's own list of outputs. The system does the sending; the app only plays as usual.
+struct AirPlayButton: UIViewRepresentable {
+    func makeUIView(context: Context) -> AVRoutePickerView {
+        let picker = AVRoutePickerView()
+        picker.prioritizesVideoDevices = false
+        picker.tintColor = UIColor(Theme.accent)
+        picker.activeTintColor = UIColor(Theme.accent)
+        return picker
+    }
+
+    func updateUIView(_ picker: AVRoutePickerView, context: Context) {}
 }

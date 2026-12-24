@@ -37,18 +37,22 @@ final class SystemMediaControls {
         }
     }
 
-    /// Call after every playback change; the system extrapolates the position in between.
-    func update(_ playback: PlaybackSnapshot, position: Double) {
+    /// Call after every change to the player or the speaker; the system extrapolates the position
+    /// in between.
+    func update() {
         let center = MPNowPlayingInfoCenter.default()
-        guard let track = playback.track else { return center.nowPlayingInfo = nil }
+        guard let track = model.shownTrack else { return center.nowPlayingInfo = nil }
+        let playback = model.playback
+        let onSpeaker = model.speaker.track != nil
+        let playing = onSpeaker ? model.speaker.status.isPlaying : playback.state == .playing
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: track.title,
-            MPMediaItemPropertyPlaybackDuration: playback.format?.duration ?? 0,
-            MPNowPlayingInfoPropertyElapsedPlaybackTime: position,
-            MPNowPlayingInfoPropertyPlaybackRate: playback.state == .playing ? 1.0 : 0.0,
+            MPMediaItemPropertyPlaybackDuration: model.shownDuration,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: model.shownPosition,
+            MPNowPlayingInfoPropertyPlaybackRate: playing ? 1.0 : 0.0,
             MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0,
-            MPNowPlayingInfoPropertyPlaybackQueueIndex: playback.queuePosition,
-            MPNowPlayingInfoPropertyPlaybackQueueCount: playback.queueCount,
+            MPNowPlayingInfoPropertyPlaybackQueueIndex: onSpeaker ? model.speaker.status.index : playback.queuePosition,
+            MPNowPlayingInfoPropertyPlaybackQueueCount: onSpeaker ? model.speaker.songs.count : playback.queueCount,
         ]
         info[MPMediaItemPropertyArtist] = track.metadata.artist
         info[MPMediaItemPropertyAlbumTitle] = track.metadata.album
@@ -78,6 +82,7 @@ final class SystemMediaControls {
     }
 
     private func perform(_ command: Command) {
+        if model.speaker.track != nil { return performOnSpeaker(command) }
         guard model.playback.track != nil else { return }
         let starts = switch command {
         case .play: true
@@ -94,6 +99,25 @@ final class SystemMediaControls {
             case .previous: await controller.previous()
             case .seek(let seconds): await controller.seek(to: seconds)
             }
+        }
+    }
+
+    /// The app may have just been woken for this, and the speaker may have moved on meanwhile,
+    /// so it is asked first where it is.
+    private func performOnSpeaker(_ command: Command) {
+        let task = UIApplication.shared.beginBackgroundTask()
+        model.speaker.command { session in
+            _ = await session.adopt()
+            let playing = await session.status.isPlaying
+            switch command {
+            case .play: if !playing { await session.toggle() }
+            case .pause: if playing { await session.toggle() }
+            case .toggle: await session.toggle()
+            case .next: await session.next()
+            case .previous: await session.previous()
+            case .seek(let seconds): await session.seek(to: seconds)
+            }
+            await UIApplication.shared.endBackgroundTask(task)
         }
     }
 }

@@ -8,10 +8,13 @@ extension Album {
 
 struct AlbumGrid: View {
     let model: AppModel
+    @Environment(\.verticalSizeClass) private var verticalSize
 
     var body: some View {
         ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 16, alignment: .top)], spacing: 20) {
+            // Smaller covers on a phone's side, so that a whole row and its names fit.
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: verticalSize == .compact ? 112 : 150),
+                                         spacing: 16, alignment: .top)], spacing: 20) {
                 ForEach(model.library.albums) { album in
                     NavigationLink(value: Destination.album(album.id)) { cell(album) }
                         .buttonStyle(.plain)
@@ -40,6 +43,7 @@ struct AlbumGrid: View {
 enum Destination: Hashable {
     case album(String), artist(String), genre(String)
     case playlists, favorites, playlist(String)
+    case search
     case folder(rootID: String, path: String)
 }
 
@@ -71,6 +75,7 @@ struct DestinationView: View {
     let destination: Destination
     /// What an open album held; reading tags can rename it, and with that its id.
     @State private var albumTracks: Set<UUID> = []
+    @State private var findingCover: Album?
 
     var body: some View {
         switch destination {
@@ -89,10 +94,19 @@ struct DestinationView: View {
             .onAppear { albumTracks = Set(album?.tracks.map(\.id) ?? []) }
             .navigationTitle(album?.displayTitle ?? "")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                // Without an album name there is nothing to look for.
+                if let album, album.title != nil {
+                    Button("Tìm ảnh bìa", systemImage: "photo") { findingCover = album }
+                }
+            }
+            .sheet(item: $findingCover) { CoverSearchView(model: model, album: $0) }
         case .artist(let id):
             group(model.library.artists, id, unknown: String(localized: "Không rõ nghệ sĩ"))
         case .genre(let id):
             group(model.library.genres, id, unknown: String(localized: "Không rõ thể loại"))
+        case .search:
+            SearchPage(model: model)
         case .playlists:
             PlaylistsView(model: model)
         case .favorites:
@@ -154,5 +168,30 @@ private struct FolderBrowser: View {
         .navigationTitle(path.isEmpty ? model.folders.first { $0.id == rootID }?.name ?? ""
                                       : (path as NSString).lastPathComponent)
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Search for a phone on its side: the field sits above the results instead of floating over them.
+private struct SearchPage: View {
+    let model: AppModel
+    @State private var query = ""
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        let found = model.library.search(query)
+        VStack(spacing: 0) {
+            TextField("Tìm bài, nghệ sĩ, album", text: $query)
+                .textFieldStyle(.roundedBorder)
+                .autocorrectionDisabled()
+                .focused($typing)
+                .padding(.horizontal)
+                .padding(.vertical, 6)
+            TrackList(model: model, tracks: found)
+                .overlay { if found.isEmpty && !query.isEmpty { ContentUnavailableView.search(text: query) } }
+        }
+        .background(Theme.background)
+        .navigationTitle("Tìm kiếm")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { typing = true }
     }
 }
