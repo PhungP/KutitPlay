@@ -12,6 +12,7 @@ struct TrackList: View {
     var hidden: [HiddenFolder] = []
     @State private var namingFor: Track?
     @State private var newName = ""
+    @State private var findingCover: Track?
 
     var body: some View {
         List {
@@ -36,6 +37,10 @@ struct TrackList: View {
             .swipeActions(edge: .leading) { favoriteButton(track).tint(Theme.accent) }
             .contextMenu {
                 favoriteButton(track)
+                // A cover is kept for library files; a streamed track is not one.
+                if track.ref.rootID != CloudStreams.rootID {
+                    Button(track.artwork == nil ? "Tìm ảnh bìa" : "Đổi ảnh bìa", systemImage: "photo") { findingCover = track }
+                }
                 Menu("Thêm vào playlist", systemImage: "text.badge.plus") {
                     Button("Playlist mới…", systemImage: "plus") {
                         newName = ""
@@ -51,6 +56,7 @@ struct TrackList: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(Theme.background)
+        .sheet(item: $findingCover) { CoverSearchView(model: model, track: $0) }
         .alert("Playlist mới", isPresented: Binding(get: { namingFor != nil },
                                                    set: { if !$0 { namingFor = nil } })) {
             TextField("Tên", text: $newName)

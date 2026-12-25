@@ -9,6 +9,7 @@ extension Album {
 struct AlbumGrid: View {
     let model: AppModel
     @Environment(\.verticalSizeClass) private var verticalSize
+    @State private var findingCover: Album?
 
     var body: some View {
         ScrollView {
@@ -18,11 +19,20 @@ struct AlbumGrid: View {
                 ForEach(model.library.albums) { album in
                     NavigationLink(value: Destination.album(album.id)) { cell(album) }
                         .buttonStyle(.plain)
+                        // Without an album name there is nothing to look for.
+                        .contextMenu {
+                            if album.title != nil {
+                                Button(album.artwork == nil ? "Tìm ảnh bìa" : "Đổi ảnh bìa", systemImage: "photo") {
+                                    findingCover = album
+                                }
+                            }
+                        }
                 }
             }
             .padding()
         }
         .background(Theme.background)
+        .sheet(item: $findingCover) { CoverSearchView(model: model, album: $0) }
     }
 
     private func cell(_ album: Album) -> some View {
@@ -96,7 +106,7 @@ struct DestinationView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 // Without an album name there is nothing to look for.
-                if let album, album.title != nil {
+                if let album, album.title != nil, album.artwork == nil {
                     Button("Tìm ảnh bìa", systemImage: "photo") { findingCover = album }
                 }
             }

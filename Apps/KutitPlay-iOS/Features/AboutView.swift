@@ -18,12 +18,14 @@ struct AboutView: View {
                     Text("Trình phát nhạc cho file của bạn: trên máy, NAS và Google Drive, OneDrive. Phát WAV, AIFF, ALAC, FLAC, MP3, AAC.")
                 }
                 Section("Quyền riêng tư") {
-                    Text("KutitPlay không tự thu thập dữ liệu và không theo dõi bạn. Ứng dụng chỉ kết nối đến nguồn nhạc bạn thêm, loa bạn chọn, và MusicBrainz khi bạn tìm ảnh bìa.")
+                    Text("KutitPlay không tự thu thập dữ liệu và không theo dõi bạn. Ứng dụng chỉ kết nối đến nguồn nhạc bạn thêm, loa bạn chọn, và MusicBrainz, iTunes, Deezer khi bạn mở màn tìm ảnh bìa.")
                     Text("Riêng Google Cast dùng thư viện của Google. Khi mở màn đang phát hoặc chọn loa, thư viện này được bật và tự gửi dữ liệu chẩn đoán, sử dụng cho Google.")
                 }
                 Section("Nguồn dữ liệu và mã nguồn dùng lại") {
                     Link("MusicBrainz", destination: URL(string: "https://musicbrainz.org")!)
                     Link("Cover Art Archive", destination: URL(string: "https://coverartarchive.org")!)
+                    Link("iTunes Search API", destination: URL(string: "https://performance-partners.apple.com/search-api")!)
+                    Link("Deezer", destination: URL(string: "https://www.deezer.com")!)
                     NavigationLink("GRDB.swift (giấy phép MIT)") {
                         ScrollView { Text(verbatim: Self.grdbLicense).font(.footnote).padding() }
                             .navigationTitle("GRDB.swift")

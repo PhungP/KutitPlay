@@ -208,12 +208,8 @@
 "Tìm ảnh bìa" = "Find cover art";
 "Tìm" = "Search";
 "Chọn ảnh bìa" = "Choose a cover";
-"Khi bấm Tìm, tên album và nghệ sĩ được gửi đến MusicBrainz. Ảnh lấy từ Cover Art Archive, bản quyền thuộc chủ sở hữu." = "When you press Search, the album and artist names are sent to MusicBrainz. Pictures come from the Cover Art Archive and belong to their rights holders.";
-"Không tìm thấy. Thử sửa lại tên." = "Nothing found. Try changing the names.";
 "Bỏ ảnh đã tải, dùng lại ảnh trong file" = "Remove the downloaded cover and use the file's own";
 "Không có ảnh" = "No picture";
-"Máy chủ đang bận. Thử lại sau ít giây." = "The server is busy. Try again in a few seconds.";
-"Không tìm được: %@" = "Search failed: %@";
 "Bản phát hành này không có ảnh bìa tải được." = "This release has no cover that can be downloaded.";
 "Không tải được ảnh: %@" = "The picture could not be downloaded: %@";
 "Phiên bản %@ (%@)" = "Version %@ (%@)";
@@ -224,6 +220,11 @@
 "Không kết nối được loa Cast: %@" = "Could not connect to the Cast device: %@";
 "Chạm nút Cast để chọn thiết bị. Phát được nhạc từ máy chủ NAS/UPnP và link nhạc, chưa phát được file trong máy. Cast không hỗ trợ ALAC, AIFF. Thư viện Cast của Google tự gửi dữ liệu chẩn đoán và sử dụng cho Google." = "Tap the Cast button to choose a device. Music from a NAS/UPnP server or a link can be sent; files on this device cannot yet. Cast does not support ALAC or AIFF. Google’s Cast library sends diagnostic and usage data to Google.";
 "Loa UPnP tìm thấy" = "UPnP speakers found";
-"KutitPlay không tự thu thập dữ liệu và không theo dõi bạn. Ứng dụng chỉ kết nối đến nguồn nhạc bạn thêm, loa bạn chọn, và MusicBrainz khi bạn tìm ảnh bìa." = "KutitPlay itself collects no data and does not track you. It only connects to the music sources you add, the speaker you choose, and MusicBrainz when you search for cover art.";
 "Riêng Google Cast dùng thư viện của Google. Khi mở màn đang phát hoặc chọn loa, thư viện này được bật và tự gửi dữ liệu chẩn đoán, sử dụng cho Google." = "Google Cast is the exception: it uses Google’s library. Opening the player or the speaker list starts it, and it sends diagnostic and usage data to Google.";
 "iPhone gửi âm thanh đến loa, nên phát được mọi bài, kể cả file trong máy; âm thanh đi qua xử lý của hệ thống. Khi đổi đầu ra, app tạm dừng: bấm Phát để nghe tiếp." = "The iPhone sends the sound to the speaker, so every track plays, including files on this device; the sound goes through system processing. Changing the output pauses the app: press Play to go on.";
+"Từ khoá" = "Keywords";
+"Từ khoá lấy từ thông tin bài hát được gửi đến MusicBrainz, iTunes và Deezer. Ảnh bìa thuộc bản quyền của chủ sở hữu." = "Keywords taken from the song's details are sent to MusicBrainz, iTunes and Deezer. Cover art belongs to its rights holders.";
+"Không tìm thấy. Thử sửa lại từ khoá." = "Nothing found. Try other keywords.";
+"Không tìm được. Kiểm tra mạng rồi thử lại." = "Search failed. Check the network and try again.";
+"KutitPlay không tự thu thập dữ liệu và không theo dõi bạn. Ứng dụng chỉ kết nối đến nguồn nhạc bạn thêm, loa bạn chọn, và MusicBrainz, iTunes, Deezer khi bạn mở màn tìm ảnh bìa." = "KutitPlay itself collects no data and does not track you. It only connects to the music sources you add, the speaker you choose, and to MusicBrainz, iTunes and Deezer when you open cover search.";
+"Đổi ảnh bìa" = "Change cover art";

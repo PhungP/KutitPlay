@@ -43,3 +43,11 @@ Yêu cầu của chủ dự án 22/12/2026: SMB, UPnP/DLNA, hoàn thiện bản 
 - Dùng `AVRoutePickerView` của Apple; app vẫn phát qua RemoteIO, hệ thống gửi đi. Không phải chế độ đệm dài của AirPlay 2.
 - Đổi đầu ra thì tạm dừng, không tự phát lại (quy tắc an toàn âm lượng). Không bao giờ gắn bit-perfect.
 - **Confirmed** (chủ dự án thử trên loa thật, 2026-12-25): phát ra loa AirPlay tốt.
+
+## Nguồn ảnh bìa
+
+- MusicBrainz + Cover Art Archive, iTunes Search API, Deezer. Ba nguồn được hỏi cùng lúc, gộp một danh sách. Mở màn tìm là gửi ngay từ khoá lấy từ thông tin bài (thử tối đa 3 gợi ý); mỗi dòng ghi kích thước ảnh.
+- **Rủi ro điều khoản**, đọc ngày 2026-12-25, chủ dự án vẫn yêu cầu thêm:
+  - Apple: ảnh chỉ được dùng để quảng bá nội dung trên cửa hàng, kèm huy hiệu dẫn đến nơi mua ([Search API](https://performance-partners.apple.com/search-api)).
+  - Deezer: không được tạo bản sao cục bộ nội dung, chỉ dùng phi thương mại, cần được duyệt ([điều khoản](https://developers.deezer.com/termsofuse)).
+- **Trước khi phát hành công khai:** gỡ hai nguồn này hoặc xin phép bằng văn bản.

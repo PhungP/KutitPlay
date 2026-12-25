@@ -10,6 +10,7 @@ struct NowPlayingView: View {
     @State private var scrubbing: Double?
     @State private var showingAudioInfo = false
     @State private var showingSpeakers = false
+    @State private var findingCover: Track?
     @Environment(\.verticalSizeClass) private var verticalSize
 
     /// A phone on its side: too low to stack the cover above the controls.
@@ -45,6 +46,7 @@ struct NowPlayingView: View {
             } message: {
                 Text(model.message ?? "")
             }
+            .sheet(item: $findingCover) { CoverSearchView(model: model, track: $0) }
             .sheet(isPresented: $showingAudioInfo) { AudioInfoView(model: model) }
             .sheet(isPresented: $showingSpeakers) { SpeakerView(model: model) }
             .toolbar {
@@ -104,6 +106,21 @@ struct NowPlayingView: View {
             ArtworkView(url: track?.artwork.map(model.artwork.url), side: space.size.width)
         }
         .aspectRatio(1, contentMode: .fit)
+        // A cover that is there is changed by holding it; a missing one gets a button.
+        .contextMenu {
+            if let track, track.artwork != nil, track.ref.rootID != CloudStreams.rootID {
+                Button("Đổi ảnh bìa", systemImage: "photo") { findingCover = track }
+            }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if let track, track.artwork == nil, track.ref.rootID != CloudStreams.rootID {
+                Button("Tìm ảnh bìa", systemImage: "photo.badge.plus") { findingCover = track }
+                    .labelStyle(.iconOnly)
+                    .padding(10)
+                    .background(.ultraThinMaterial, in: .circle)
+                    .padding(8)
+            }
+        }
         .frame(maxWidth: 420)
     }
 
