@@ -20,10 +20,22 @@ public struct SourceFormat: Sendable, Equatable {
     public var duration: Double { sampleRate > 0 ? Double(totalFrames) / sampleRate : 0 }
 }
 
-public enum DecoderError: Error, Equatable {
+public enum DecoderError: LocalizedError, Equatable {
     case cannotOpen(OSStatus)
     case unsupportedChannels(Int)
     case readFailed(OSStatus)
+
+    /// Shown to the user. The system's error number is kept, to report a problem by.
+    public var errorDescription: String? {
+        switch self {
+        case .cannotOpen(let status):
+            String(localized: "Không mở được file. File có thể bị hỏng, không còn ở chỗ cũ hoặc thuộc định dạng chưa hỗ trợ (mã \(String(status))).")
+        case .unsupportedChannels(let count):
+            String(localized: "File có \(count) kênh. App mới phát được file 1 hoặc 2 kênh.")
+        case .readFailed(let status):
+            String(localized: "Đọc file bị lỗi giữa chừng (mã \(String(status))).")
+        }
+    }
 }
 
 /// Decodes a file to interleaved stereo Int32, left-justified, at the file's own sample rate.

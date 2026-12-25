@@ -109,6 +109,15 @@ public struct LibraryStore: Sendable {
             try db.execute(sql: "UPDATE track SET modified = -1 WHERE remoteID IS NULL AND artwork IS NOT NULL")
             try db.execute(sql: "UPDATE track SET sampleRate = NULL WHERE remoteID IS NOT NULL AND artwork IS NOT NULL")
         }
+        // Covers the user picked. Kept apart, so that a rescan does not undo them.
+        migrator.registerMigration("v4-cover") { db in
+            try db.create(table: "cover") { t in
+                t.column("rootID", .text).notNull().references("root", onDelete: .cascade)
+                t.column("path", .text).notNull()
+                t.column("artwork", .text).notNull()
+                t.primaryKey(["rootID", "path"])
+            }
+        }
         try migrator.migrate(database)
     }
 
@@ -126,16 +135,38 @@ public struct LibraryStore: Sendable {
         _ = try database.write { try LibraryRoot.deleteOne($0, key: rootID) }
     }
 
+    /// Shows these tracks with `artwork`, or with their own picture again when nil.
+    public func setCover(_ artwork: String?, for refs: [TrackRef]) throws {
+        try database.write { db in
+            for ref in refs {
+                if let artwork {
+                    try db.execute(sql: "INSERT OR REPLACE INTO cover (rootID, path, artwork) VALUES (?, ?, ?)",
+                                   arguments: [ref.rootID, ref.path, artwork])
+                } else {
+                    try db.execute(sql: "DELETE FROM cover WHERE rootID = ? AND path = ?",
+                                   arguments: [ref.rootID, ref.path])
+                }
+            }
+        }
+    }
+
     /// Tracks of the given folders, ordered by artist, album, disc and track number.
     public func tracks(in folders: [String: URL]) throws -> [Track] {
-        let records = try database.read { try TrackRecord.fetchAll($0) }
+        let (records, covers) = try database.read { db in
+            var covers: [TrackRef: String] = [:]
+            for row in try Row.fetchAll(db, sql: "SELECT rootID, path, artwork FROM cover") {
+                covers[TrackRef(rootID: row["rootID"], path: row["path"])] = row["artwork"]
+            }
+            return (try TrackRecord.fetchAll(db), covers)
+        }
         let tracks = records.compactMap { record -> Track? in
             guard let folder = folders[record.rootID], let id = UUID(uuidString: record.id) else { return nil }
             let url = record.remoteID.map {
                 CloudTrackURL.make(base: folder, path: record.path, fileID: $0, resourceKey: record.remoteKey)
             } ?? folder.appending(path: record.path)
             return Track(id: id, url: url, metadata: record.metadata,
-                         artwork: record.artwork, isReadable: record.readable,
+                         artwork: covers[TrackRef(rootID: record.rootID, path: record.path)] ?? record.artwork,
+                         isReadable: record.readable,
                          ref: TrackRef(rootID: record.rootID, path: record.path))
         }
         return tracks.sorted(by: Self.ordering)

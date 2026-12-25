@@ -5,6 +5,9 @@ import SwiftUI
 struct PlayerBar: View {
     let model: AppModel
     @State private var showingNowPlaying = false
+    @Environment(\.verticalSizeClass) private var verticalSize
+
+    private var sideways: Bool { verticalSize == .compact }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -26,7 +29,7 @@ struct PlayerBar: View {
             .labelStyle(.iconOnly)
             .font(.title2)
             .padding(.horizontal)
-            .padding(.vertical, 8)
+            .padding(.vertical, sideways ? 2 : 8)
         }
         .background(Theme.surfaceRaised)
         .sheet(isPresented: $showingNowPlaying) { NowPlayingView(model: model) }
@@ -34,10 +37,13 @@ struct PlayerBar: View {
 
     private var summary: some View {
         HStack(spacing: 12) {
-            ArtworkView(url: model.shownTrack?.artwork.map(model.artwork.url), side: 48)
-            VStack(alignment: .leading) {
+            ArtworkView(url: model.shownTrack?.artwork.map(model.artwork.url), side: sideways ? 32 : 48)
+            // One line on its side, to leave the height to the list.
+            let lines = sideways ? AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+                : AnyLayout(VStackLayout(alignment: .leading))
+            lines {
                 Text(model.shownTrack?.title ?? "").font(.system(.headline, design: .serif))
-                Text(model.speaker.renderer.map { String(localized: "Đang phát ra \($0.name)") }
+                Text(model.speaker.renderer.map { String(localized: "Đang phát ra \($0.labelled)") }
                      ?? model.playback.problem ?? model.shownTrack?.metadata.artist ?? "")
                     .font(.subheadline)
                     .foregroundStyle(model.playback.problem == nil || model.speaker.track != nil ? Theme.secondary : .orange)

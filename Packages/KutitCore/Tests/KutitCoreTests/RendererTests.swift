@@ -64,7 +64,7 @@ private func session(_ speaker: FakeSpeaker) -> SpeakerSession {
     let speaker = FakeSpeaker()
     let session = session(speaker)
     await session.play(at: 0)
-    #expect(speaker.actions == ["Stop", "SetAVTransportURI", "Play"])
+    #expect(speaker.actions == ["Stop", "SetAVTransportURI", "Play", "SetNextAVTransportURI"])
     #expect(speaker.uri == songs[0].url.absoluteString)
     let metadata = XMLTree.parse(Data(speaker.bodies[1].utf8))!.all("CurrentURIMetaData").first!.value
     #expect(XMLTree.parse(Data(metadata.utf8))?.all("title").first?.value == "<a>")
@@ -174,4 +174,34 @@ private func session(_ speaker: FakeSpeaker) -> SpeakerSession {
     let mute = SpeakerSession(renderer: renderer, songs: songs) { try speaker.send($0) }
     await mute.setVolume(50)
     #expect(await mute.status.volume == nil)
+}
+
+@Test func followsASpeakerThatGoesOnByItself() async {
+    let speaker = FakeSpeaker()
+    let session = session(speaker)
+    await session.play(at: 0)
+    speaker.state = "PLAYING"
+    await session.refresh()
+    speaker.uri = songs[1].url.absoluteString
+    speaker.time = "0:00:03"
+    await session.refresh()
+    let status = await session.status
+    #expect(status.index == 1 && status.position == 3 && status.problem == nil)
+    // Nothing is sent again for a song the speaker already has, and there is none after it.
+    #expect(speaker.actions.filter { $0 == "Play" }.count == 1)
+    #expect(speaker.actions.filter { $0 == "SetNextAVTransportURI" }.count == 1)
+}
+
+@Test func playsOnWithASpeakerThatTakesNoNextSong() async {
+    let speaker = FakeSpeaker()
+    speaker.refusing = ["SetNextAVTransportURI"]
+    let session = session(speaker)
+    await session.play(at: 0)
+    speaker.state = "PLAYING"
+    speaker.time = "0:02:58"
+    await session.refresh()
+    speaker.state = "STOPPED"
+    await session.refresh()
+    #expect(await session.status.index == 1)
+    #expect(await session.status.problem == nil)
 }

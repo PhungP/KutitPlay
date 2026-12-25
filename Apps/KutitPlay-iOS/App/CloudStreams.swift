@@ -23,10 +23,14 @@ final class CloudStreams: Sendable {
     /// A track that streams `fileName` from wherever `request` points.
     /// The address a speaker can fetch the track from by itself: plain HTTP with nothing to
     /// sign in with, which is what a media server gives. Nil for everything else.
-    func speakerURL(_ url: URL) async -> URL? {
+    /// `secure` also takes an HTTPS address, unless it carries the user's own key or token.
+    func speakerURL(_ url: URL, secure: Bool = false) async -> URL? {
         if let resource = MediaTrackURL.resource(url) { return resource }
         guard let request = requests.withLock({ $0[url] }), let real = try? await request(),
-              real.url?.scheme == "http", real.allHTTPHeaderFields?.isEmpty ?? true else { return nil }
+              let address = real.url, real.allHTTPHeaderFields?.isEmpty ?? true else { return nil }
+        let secrets = URLComponents(url: address, resolvingAgainstBaseURL: false)?.queryItems?
+            .contains { ["key", "access_token"].contains($0.name) } ?? false
+        guard address.scheme == "http" || (secure && address.scheme == "https" && !secrets) else { return nil }
         return real.url
     }
 

@@ -5,9 +5,18 @@ import Foundation
 import KutitAudio
 import os
 
-public enum EngineError: Error {
+public enum EngineError: LocalizedError {
     case audioUnit(String, OSStatus)
     case nothingLoaded
+
+    public var errorDescription: String? {
+        switch self {
+        case .audioUnit(_, let status):
+            String(localized: "Không mở được đầu ra âm thanh (mã \(String(status))).")
+        case .nothingLoaded:
+            String(localized: "Chưa mở bài nào")
+        }
+    }
 }
 
 /// File → TrackStream (decoder and ring buffer) → RemoteIO. No gain, EQ or resampling in the app.
@@ -66,7 +75,7 @@ public final class RemoteIOEngine: PlaybackEngine, @unchecked Sendable {
                 try restart(at: stream.position)
             } catch {
                 haltOutput()
-                handler?(.failed("\(error)"))
+                handler?(.failed(error.localizedDescription))
             }
         }
     }
@@ -157,7 +166,7 @@ public final class RemoteIOEngine: PlaybackEngine, @unchecked Sendable {
             try stream.fill()
         } catch {
             haltOutput()
-            handler?(.failed("\(error)"))
+            handler?(.failed(error.localizedDescription))
             return
         }
         reportAdvance()

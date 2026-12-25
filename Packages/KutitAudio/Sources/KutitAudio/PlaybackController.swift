@@ -113,7 +113,7 @@ public actor PlaybackController {
             current.state = .playing
             current.pauseReason = nil
         } catch {
-            current.state = .failed("\(error)")
+            current.state = .failed(error.localizedDescription)
         }
         publish()
     }
@@ -143,7 +143,7 @@ public actor PlaybackController {
 
     public func seek(to seconds: Double) {
         guard fetching == nil else { return }
-        do { try engine.seek(to: seconds) } catch { current.state = .failed("\(error)") }
+        do { try engine.seek(to: seconds) } catch { current.state = .failed(error.localizedDescription) }
         publish()
     }
 
@@ -204,7 +204,7 @@ public actor PlaybackController {
             current.state = autoplay ? .playing : .paused
         } catch {
             engine.stop()
-            current.state = .failed("\(error)")
+            current.state = .failed(error.localizedDescription)
         }
         publish()
     }
@@ -220,7 +220,7 @@ public actor PlaybackController {
                 try await files.download(track.url)
                 arrived(id, track, error: nil)
             } catch {
-                arrived(id, track, error: "\(error)")
+                arrived(id, track, error: error.localizedDescription)
             }
         }
     }
@@ -242,7 +242,7 @@ public actor PlaybackController {
             current.state = autoplay ? .playing : .paused
         } catch {
             engine.stop()
-            current.state = .failed("\(error)")
+            current.state = .failed(error.localizedDescription)
         }
         publish()
     }

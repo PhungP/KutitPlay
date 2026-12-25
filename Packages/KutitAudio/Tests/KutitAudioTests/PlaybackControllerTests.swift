@@ -126,7 +126,10 @@ private let tracks = ["a.wav", "b.wav"].map { Track(url: URL(fileURLWithPath: "/
     await controller.start(tracks, at: 0)
     #expect(await controller.snapshot.state == .loading)
     #expect(engine.prepared.isEmpty)
-    try await Task.sleep(for: .milliseconds(300))
+    // A busy machine can take far longer than the download itself.
+    for _ in 0..<500 where await controller.snapshot.state != .playing {
+        try await Task.sleep(for: .milliseconds(10))
+    }
     #expect(await controller.snapshot.state == .playing)
     #expect(engine.prepared == ["a.wav"])
 }
@@ -154,4 +157,10 @@ private let tracks = ["a.wav", "b.wav"].map { Track(url: URL(fileURLWithPath: "/
     await controller.play()
     #expect(engine.position == 42)
     #expect(await controller.snapshot.state == .playing)
+}
+
+@Test func decoderFailuresReadAsSentences() {
+    let text = DecoderError.cannotOpen(2003334207).localizedDescription
+    #expect(text.contains("2003334207") && !text.contains("cannotOpen"))
+    #expect(DecoderError.unsupportedChannels(6).localizedDescription.contains("6"))
 }

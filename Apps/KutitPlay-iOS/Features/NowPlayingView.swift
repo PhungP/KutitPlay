@@ -1,3 +1,4 @@
+import AVFAudio
 import KutitAudio
 import KutitCore
 import SwiftUI
@@ -9,40 +10,57 @@ struct NowPlayingView: View {
     @State private var scrubbing: Double?
     @State private var showingAudioInfo = false
     @State private var showingSpeakers = false
+    @State private var findingCover: Track?
+    @Environment(\.verticalSizeClass) private var verticalSize
 
+    /// A phone on its side: too low to stack the cover above the controls.
+    private var sideways: Bool { verticalSize == .compact }
     private var track: Track? { model.shownTrack }
     private var onSpeaker: Bool { model.speaker.track != nil }
 
     var body: some View {
         NavigationStack {
-            // Scrolls so that large text sizes never push the controls off screen.
-            ScrollView {
-                VStack(spacing: 20) {
-                    cover
-                    titles
-                    timeline
-                    controls
-                    if onSpeaker { SpeakerVolume(speaker: model.speaker) }
-                    technical
-                    // It describes what this device is playing, not the speaker.
-                    if !onSpeaker {
-                        Button("Thông tin âm thanh", systemImage: "waveform") { showingAudioInfo = true }
-                            .font(.footnote)
+            Group {
+                if sideways {
+                    // Two equal halves, each centred: the cover on one, the controls on the other.
+                    GeometryReader { space in
+                        HStack(spacing: 32) {
+                            cover.frame(maxWidth: .infinity, maxHeight: .infinity)
+                            scrolled(spacing: 8, minHeight: space.size.height - 24)
+                                .frame(maxWidth: .infinity)
+                        }
+                        .padding(.vertical, 12)
                     }
-                    Button(model.speaker.renderer.map { String(localized: "Đang phát ra \($0.name)") }
-                           ?? String(localized: "Loa trong mạng"), systemImage: "hifispeaker") { showingSpeakers = true }
-                        .font(.footnote)
+                    .padding(.horizontal, 24)
+                    // Centred on the screen, not under the bar: its two buttons sit clear of both halves.
+                    .ignoresSafeArea(.container, edges: .top)
+                } else {
+                    scrolled(spacing: 20, withCover: true)
                 }
-                .padding(.horizontal, 24)
-                .padding(.bottom)
             }
             .background(Theme.background)
             .navigationBarTitleDisplayMode(.inline)
+            // Connecting a speaker can fail, or find nothing it can play.
+            .alert("Thông báo", isPresented: Binding(get: { model.message != nil && !showingSpeakers },
+                                                    set: { if !$0 { model.message = nil } })) {
+            } message: {
+                Text(model.message ?? "")
+            }
+            .sheet(item: $findingCover) { CoverSearchView(model: model, track: $0) }
             .sheet(isPresented: $showingAudioInfo) { AudioInfoView(model: model) }
             .sheet(isPresented: $showingSpeakers) { SpeakerView(model: model) }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Đóng", systemImage: "chevron.down") { dismiss() }
+                }
+                // AirPlay moves what this device plays, so not while a speaker fetches for itself.
+                if !onSpeaker {
+                    ToolbarItem(placement: .primaryAction) {
+                        AirPlayButton().frame(width: 28, height: 28)
+                    }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    CastButton(model: model).frame(width: 28, height: 28)
                 }
                 ToolbarItem(placement: .primaryAction) {
                     NavigationLink { QueueView(model: model) } label: {
@@ -53,11 +71,56 @@ struct NowPlayingView: View {
         }
     }
 
+    /// Scrolls so that large text sizes never push the controls off screen.
+    private func scrolled(spacing: CGFloat, withCover: Bool = false, minHeight: CGFloat = 0) -> some View {
+        ScrollView {
+            VStack(spacing: spacing) {
+                if withCover { cover }
+                titles
+                timeline
+                controls
+                if onSpeaker { SpeakerVolume(speaker: model.speaker) }
+                technical
+                // Side by side where height is what is short.
+                let buttons = sideways ? AnyLayout(HStackLayout(spacing: 24)) : AnyLayout(VStackLayout(spacing: spacing))
+                buttons {
+                    // It describes what this device is playing, not the speaker.
+                    if !onSpeaker {
+                        Button("Thông tin âm thanh", systemImage: "waveform") { showingAudioInfo = true }
+                    }
+                    Button(model.speaker.renderer.map { String(localized: "Đang phát ra \($0.labelled)") }
+                           ?? String(localized: "Loa trong mạng"), systemImage: "hifispeaker") { showingSpeakers = true }
+                }
+                .font(.footnote)
+            }
+            .padding(.horizontal, withCover ? 24 : 0)
+            .padding(.bottom, withCover ? 16 : 0)
+            // Centred when it fits, scrolled when it does not.
+            .frame(minHeight: max(minHeight, 0))
+        }
+        .scrollBounceBehavior(.basedOnSize)
+    }
+
     private var cover: some View {
         GeometryReader { space in
             ArtworkView(url: track?.artwork.map(model.artwork.url), side: space.size.width)
         }
         .aspectRatio(1, contentMode: .fit)
+        // A cover that is there is changed by holding it; a missing one gets a button.
+        .contextMenu {
+            if let track, track.artwork != nil, track.ref.rootID != CloudStreams.rootID {
+                Button("Đổi ảnh bìa", systemImage: "photo") { findingCover = track }
+            }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if let track, track.artwork == nil, track.ref.rootID != CloudStreams.rootID {
+                Button("Tìm ảnh bìa", systemImage: "photo.badge.plus") { findingCover = track }
+                    .labelStyle(.iconOnly)
+                    .padding(10)
+                    .background(.ultraThinMaterial, in: .circle)
+                    .padding(8)
+            }
+        }
         .frame(maxWidth: 420)
     }
 
@@ -125,7 +188,7 @@ struct NowPlayingView: View {
                    systemImage: model.shownIsPlaying ? "pause.circle.fill" : "play.circle.fill") {
                 model.togglePlay()
             }
-            .font(.system(size: 64))
+            .font(.system(size: sideways ? 48 : 64))
             Spacer()
             Button("Bài sau", systemImage: "forward.fill") { model.playNext() }
             Spacer()
@@ -160,7 +223,7 @@ struct NowPlayingView: View {
                     Text("\(track.url.pathExtension.uppercased()) · \(depth)\(kHz(format.sampleRate))")
                 }
                 if !onSpeaker, let output = model.controller.outputInfo {
-                    Text("Đầu ra: \(output.routeName) · \(kHz(output.sampleRate))")
+                    Text("Đầu ra: \(route(output)) · \(kHz(output.sampleRate))")
                     if output.underruns > 0 { Text("Số lần hụt dữ liệu: \(output.underruns)") }
                 }
                 if !onSpeaker, let problem = model.playback.problem { Text(problem).foregroundStyle(.orange) }
@@ -169,6 +232,20 @@ struct NowPlayingView: View {
             .foregroundStyle(Theme.secondary)
             .accessibilityElement(children: .combine)
         }
+    }
+
+    /// The system's output, with how it is connected when its name alone does not say.
+    private func route(_ output: OutputInfo) -> String {
+        let port = AVAudioSession.Port(rawValue: output.portType)
+        let way: String? = switch port {
+        case .airPlay: "AirPlay"
+        case .bluetoothA2DP, .bluetoothLE, .bluetoothHFP: "Bluetooth"
+        case .usbAudio: "USB"
+        case .HDMI: "HDMI"
+        case .carAudio: "CarPlay"
+        default: nil
+        }
+        return way.map { "\(output.routeName) · \($0)" } ?? output.routeName
     }
 
     private func time(_ seconds: Double) -> String {
