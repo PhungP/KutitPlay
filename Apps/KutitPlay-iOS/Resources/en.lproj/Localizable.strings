@@ -158,13 +158,11 @@
 "action.favorite" = "Favorite";
 "Chưa thấy loa nào" = "No speaker found yet";
 "Loa trong mạng" = "Network Speakers";
-"Chạm vào loa để phát bài đang mở ra loa đó, bằng âm lượng loa đang đặt. Chỉ gửi được nhạc từ máy chủ NAS/UPnP. Loa tự tải file, nên chất âm do loa quyết định. Khi khoá máy, loa chỉ tự sang được bài kế nếu loa hỗ trợ; giữ app mở để nghe hết danh sách." = "Tap a speaker to play the current song on it, at the volume the speaker is set to. Only music from a NAS/UPnP server can be sent. The speaker fetches the file itself and decides the sound. With the device locked, the speaker goes on to the next song only if it can; keep the app open to hear the whole list.";
 "Đang phát ra %@" = "Playing on %@";
 "Dừng phát ra loa" = "Stop Playing on Speaker";
 "Mất liên lạc với loa." = "Lost contact with the speaker.";
 "Loa không phát được bài này." = "The speaker could not play this track.";
 "Loa đang được thiết bị khác điều khiển." = "Another device is controlling the speaker.";
-"Mở một bài từ máy chủ NAS/UPnP trước, rồi chọn loa." = "Open a track from a NAS/UPnP server first, then choose a speaker.";
 "Thư mục" = "Folders";
 "Không kết nối được. Nhạc tạm ẩn." = "Not reachable. Its music is hidden for now.";
 "Không kết nối được" = "Not Connected";
@@ -218,7 +216,6 @@
 "Nguồn dữ liệu và mã nguồn dùng lại" = "Data sources and reused code";
 "GRDB.swift (giấy phép MIT)" = "GRDB.swift (MIT licence)";
 "Không kết nối được loa Cast: %@" = "Could not connect to the Cast device: %@";
-"Chạm nút Cast để chọn thiết bị. Phát được nhạc từ máy chủ NAS/UPnP và link nhạc, chưa phát được file trong máy. Cast không hỗ trợ ALAC, AIFF. Thư viện Cast của Google tự gửi dữ liệu chẩn đoán và sử dụng cho Google." = "Tap the Cast button to choose a device. Music from a NAS/UPnP server or a link can be sent; files on this device cannot yet. Cast does not support ALAC or AIFF. Google’s Cast library sends diagnostic and usage data to Google.";
 "Loa UPnP tìm thấy" = "UPnP speakers found";
 "Riêng Google Cast dùng thư viện của Google. Khi mở màn đang phát hoặc chọn loa, thư viện này được bật và tự gửi dữ liệu chẩn đoán, sử dụng cho Google." = "Google Cast is the exception: it uses Google’s library. Opening the player or the speaker list starts it, and it sends diagnostic and usage data to Google.";
 "iPhone gửi âm thanh đến loa, nên phát được mọi bài, kể cả file trong máy; âm thanh đi qua xử lý của hệ thống. Khi đổi đầu ra, app tạm dừng: bấm Phát để nghe tiếp." = "The iPhone sends the sound to the speaker, so every track plays, including files on this device; the sound goes through system processing. Changing the output pauses the app: press Play to go on.";
@@ -228,3 +225,7 @@
 "Không tìm được. Kiểm tra mạng rồi thử lại." = "Search failed. Check the network and try again.";
 "KutitPlay không tự thu thập dữ liệu và không theo dõi bạn. Ứng dụng chỉ kết nối đến nguồn nhạc bạn thêm, loa bạn chọn, và MusicBrainz, iTunes, Deezer khi bạn mở màn tìm ảnh bìa." = "KutitPlay itself collects no data and does not track you. It only connects to the music sources you add, the speaker you choose, and to MusicBrainz, iTunes and Deezer when you open cover search.";
 "Đổi ảnh bìa" = "Change cover art";
+"Chạm nút Cast để chọn thiết bị. File trong máy và nhạc đám mây được iPhone chuyển cho thiết bị, nên hãy giữ app mở. Cast không hỗ trợ ALAC, AIFF. Thư viện Cast của Google tự gửi dữ liệu chẩn đoán và sử dụng cho Google." = "Tap the Cast button to choose a device. Files on this iPhone and cloud music are passed to the device by the iPhone, so keep the app open. Cast does not support ALAC or AIFF. Google’s Cast library sends diagnostic and usage data to Google.";
+"Chạm vào loa để phát bài đang mở ra loa đó, bằng âm lượng loa đang đặt. Loa tự tải file, nên chất âm do loa quyết định. File trong máy và nhạc đám mây được iPhone chuyển cho loa qua Wi-Fi: hãy giữ app mở, vì khi khoá máy hoặc rời app nhạc có thể ngắt." = "Tap a speaker to play the current song on it, at the volume the speaker is set to. The speaker fetches the file itself and decides the sound. Files on this iPhone and cloud music are handed to the speaker by the iPhone over Wi-Fi: keep the app open, as locking the iPhone or leaving the app may stop the music.";
+"Mở một bài trước, rồi chọn loa." = "Open a song first, then choose a speaker.";
+"Cần kết nối Wi-Fi để phát ra loa." = "Connect to Wi-Fi to play on a speaker.";

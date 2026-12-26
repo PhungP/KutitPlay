@@ -584,24 +584,37 @@ final class AppModel {
             var songs: [RendererSong] = []
             var sent: [Track] = []
             var start: Int?
+            // For what the speaker cannot fetch by itself: this device hands it over.
+            let server = PhoneServer()
+            var host = PhoneServer.wifiAddress()
+            if host != nil, (try? await server.start()) == nil { host = nil }
+            var served = false
             for (position, queued) in await controller.upcoming.enumerated() {
                 let track = latest(queued)
-                guard let url = await streams.speakerURL(track.url, secure: Cast.isCast(renderer)) else { continue }
+                let fileName = track.url.pathExtension.isEmpty ? track.ref.path : track.url.lastPathComponent
+                var address = await streams.speakerURL(track.url, secure: Cast.isCast(renderer))
+                if address == nil, let host, let read = streams.reader(for: track.url) {
+                    address = await server.add(fileName: (fileName as NSString).lastPathComponent,
+                                               host: host, read: read)
+                    served = served || address != nil
+                }
+                guard let url = address else { continue }
                 if position == current.queuePosition { start = songs.count }
                 songs.append(RendererSong(url: url, title: track.title, artist: track.metadata.artist,
-                                          fileExtension: track.url.pathExtension.isEmpty
-                                              ? (track.ref.path as NSString).pathExtension : track.url.pathExtension,
+                                          fileExtension: (fileName as NSString).pathExtension,
                                           duration: track.metadata.duration))
                 sent.append(track)
             }
+            if !served || start == nil { await server.stop() }
             guard let start else {
-                message = String(localized: "Mở một bài từ máy chủ NAS/UPnP trước, rồi chọn loa.")
+                message = host == nil ? String(localized: "Cần kết nối Wi-Fi để phát ra loa.")
+                    : String(localized: "Mở một bài trước, rồi chọn loa.")
                 // Nothing to send: do not leave the device connected and silent.
                 if Cast.isCast(renderer) { Cast.end() }
                 return
             }
             await controller.pause()
-            await speaker.start(on: renderer, songs: songs, tracks: sent, at: start)
+            await speaker.start(on: renderer, songs: songs, tracks: sent, at: start, server: served ? server : nil)
         }
     }
 

@@ -51,3 +51,10 @@ Yêu cầu của chủ dự án 22/12/2026: SMB, UPnP/DLNA, hoàn thiện bản 
   - Apple: ảnh chỉ được dùng để quảng bá nội dung trên cửa hàng, kèm huy hiệu dẫn đến nơi mua ([Search API](https://performance-partners.apple.com/search-api)).
   - Deezer: không được tạo bản sao cục bộ nội dung, chỉ dùng phi thương mại, cần được duyệt ([điều khoản](https://developers.deezer.com/termsofuse)).
 - **Trước khi phát hành công khai:** gỡ hai nguồn này hoặc xin phép bằng văn bản.
+
+## iPhone chuyển nhạc cho loa (`PhoneServer`)
+
+- Dùng khi loa không tự tải được: file trong máy, Drive/OneDrive có đăng nhập, link cần khoá; với UPnP thêm link HTTPS. NAS vẫn để loa tải thẳng.
+- Địa chỉ ngẫu nhiên cho từng bài trong danh sách đang gửi; không đi qua mạng di động; token và khoá ở lại trên máy; tắt khi thôi phát ra loa.
+- **Confirmed** (chủ dự án, 2026-12-26): JBL L75ms phát được qua UPnP nhạc từ iPhone.
+- **Unverified:** nhạc Drive/OneDrive và Cast qua đường này; tua, sang bài; khoá máy hoặc rời app (iOS tạm ngưng app); app bị đóng hẳn thì địa chỉ cũ mất.

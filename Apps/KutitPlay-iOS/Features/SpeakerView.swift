@@ -42,6 +42,8 @@ final class SpeakerOutput {
     /// Told when what the speaker is doing changes, or it is let go.
     @ObservationIgnored var changed: (() -> Void)?
     private var session: (any SpeakerDriver)?
+    /// Serves this session's songs from this device; nil when the speaker fetches them all itself.
+    private var server: PhoneServer?
     private var polling: Task<Void, Never>?
     /// Goes up with every start and stop, so that a slow reconnection cannot undo one.
     private var turn = 0
@@ -87,12 +89,14 @@ final class SpeakerOutput {
         }
     }
 
-    func start(on renderer: MediaRenderer, songs: [RendererSong], tracks: [Track], at index: Int) async {
+    func start(on renderer: MediaRenderer, songs: [RendererSong], tracks: [Track], at index: Int,
+               server: PhoneServer?) async {
         // Going from Cast to UPnP ends the Cast connection. From one Cast device to another, the
         // SDK has already moved over, and ending here would cut the new one.
         if let old = self.renderer, Cast.isCast(old), !Cast.isCast(renderer) { Cast.end() }
         await release()
         turn += 1
+        self.server = server
         let session = Self.session(renderer, songs)
         (self.session, self.renderer, self.songs, self.tracks) = (session, renderer, songs, tracks)
         status = SpeakerSession.Status(index: index, isPlaying: true)
@@ -106,6 +110,8 @@ final class SpeakerOutput {
         reconnecting = true
         defer { reconnecting = false }
         if let session {
+            // The system closes the server of an app it has put aside.
+            _ = try? await server?.start()
             if await session.adopt(), session === self.session { status = await session.status }
             return
         }
@@ -182,6 +188,9 @@ final class SpeakerOutput {
     func release() async {
         turn += 1
         UserDefaults.standard.removeObject(forKey: Self.savedKey)
+        let old = server
+        server = nil
+        defer { Task { await old?.stop() } }
         guard let session else { return }
         polling?.cancel()
         (self.session, renderer, songs, tracks) = (nil, nil, [], [])
@@ -251,7 +260,7 @@ struct SpeakerView: View {
                         CastButton(model: model).frame(width: 28, height: 28)
                     }
                 } footer: {
-                    Text("Chạm nút Cast để chọn thiết bị. Phát được nhạc từ máy chủ NAS/UPnP và link nhạc, chưa phát được file trong máy. Cast không hỗ trợ ALAC, AIFF. Thư viện Cast của Google tự gửi dữ liệu chẩn đoán và sử dụng cho Google.")
+                    Text("Chạm nút Cast để chọn thiết bị. File trong máy và nhạc đám mây được iPhone chuyển cho thiết bị, nên hãy giữ app mở. Cast không hỗ trợ ALAC, AIFF. Thư viện Cast của Google tự gửi dữ liệu chẩn đoán và sử dụng cho Google.")
                 }
                 Section {
                     ForEach(speaker.found) { renderer in
@@ -268,7 +277,7 @@ struct SpeakerView: View {
                 } header: {
                     Text("Loa UPnP tìm thấy")
                 } footer: {
-                    Text("Chạm vào loa để phát bài đang mở ra loa đó, bằng âm lượng loa đang đặt. Chỉ gửi được nhạc từ máy chủ NAS/UPnP. Loa tự tải file, nên chất âm do loa quyết định. Khi khoá máy, loa chỉ tự sang được bài kế nếu loa hỗ trợ; giữ app mở để nghe hết danh sách.")
+                    Text("Chạm vào loa để phát bài đang mở ra loa đó, bằng âm lượng loa đang đặt. Loa tự tải file, nên chất âm do loa quyết định. File trong máy và nhạc đám mây được iPhone chuyển cho loa qua Wi-Fi: hãy giữ app mở, vì khi khoá máy hoặc rời app nhạc có thể ngắt.")
                 }
             }
             .scrollContentBackground(.hidden)
