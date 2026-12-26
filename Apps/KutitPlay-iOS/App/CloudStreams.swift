@@ -26,7 +26,7 @@ final class CloudStreams: Sendable {
     /// `secure` also takes an HTTPS address, unless it carries the user's own key or token.
     func speakerURL(_ url: URL, secure: Bool = false) async -> URL? {
         if let resource = MediaTrackURL.resource(url) { return resource }
-        guard let request = requests.withLock({ $0[url] }), let real = try? await request(),
+        guard let request = request(for: url), let real = try? await request(),
               let address = real.url, real.allHTTPHeaderFields?.isEmpty ?? true else { return nil }
         let secrets = URLComponents(url: address, resolvingAgainstBaseURL: false)?.queryItems?
             .contains { ["key", "access_token"].contains($0.name) } ?? false
@@ -49,19 +49,28 @@ final class CloudStreams: Sendable {
 
     func decoder(for url: URL) throws -> PCMDecoder {
         guard url.scheme == Self.scheme else { return try PCMDecoder(url: url) }
-        let request: Request
-        if let (provider, item) = CloudTrackURL.parse(url) {
-            // A library track: its address says everything needed to fetch it.
-            request = { [cloud] in try await cloud.contentRequest(provider, item) }
-        } else if let resource = MediaTrackURL.resource(url) {
-            request = { URLRequest(url: resource) }
-        } else if let registered = requests.withLock({ $0[url] }) {
-            request = registered
-        } else {
+        guard let request = request(for: url) else {
             throw ChunkedSource.Failure(reason: String(localized: "Mở lại bài này từ link"))
         }
         let source = try ChunkedSource { Self.fetch(request, offset: $0, length: $1, done: $2) }
         return try PCMDecoder(source: source, fileExtension: url.pathExtension)
+    }
+
+    /// Where a streamed track really is; nil when that is no longer known.
+    private func request(for url: URL) -> Request? {
+        if let (provider, item) = CloudTrackURL.parse(url) {
+            // A library track: its address says everything needed to fetch it.
+            return { [cloud] in try await cloud.contentRequest(provider, item) }
+        }
+        if let resource = MediaTrackURL.resource(url) { return { URLRequest(url: resource) } }
+        return requests.withLock { $0[url] }
+    }
+
+    /// The bytes of a track, for serving it to a speaker that cannot fetch it by itself.
+    func reader(for url: URL) -> PhoneServer.Reader? {
+        if url.isFileURL { return PhoneServer.reader(file: url) }
+        guard url.scheme == Self.scheme, let request = request(for: url) else { return nil }
+        return PhoneServer.reader(request: { try await request() }, session: Self.session)
     }
 
     /// How the library scanner reaches a media server.
