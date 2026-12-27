@@ -23,18 +23,19 @@ public enum SourceProbe {
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout) { once.resume(false) }
         }
     }
+}
 
-    private final class Once: @unchecked Sendable {
-        private let lock = NSLock()
-        private var continuation: CheckedContinuation<Bool, Never>?
+/// Resumes a continuation with whichever answer comes first: the work, or the clock.
+final class Once<Value: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Value, Never>?
 
-        init(_ continuation: CheckedContinuation<Bool, Never>) { self.continuation = continuation }
+    init(_ continuation: CheckedContinuation<Value, Never>) { self.continuation = continuation }
 
-        func resume(_ value: Bool) {
-            lock.lock()
-            defer { lock.unlock() }
-            continuation?.resume(returning: value)
-            continuation = nil
-        }
+    func resume(_ value: Value) {
+        lock.lock()
+        defer { lock.unlock() }
+        continuation?.resume(returning: value)
+        continuation = nil
     }
 }

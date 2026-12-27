@@ -4,10 +4,14 @@ import SwiftUI
 struct CloudView: View {
     @Bindable var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @State private var showingLinks = false
 
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    Button("Phát từ link", systemImage: "link") { showingLinks = true }
+                }
                 ForEach(CloudProvider.allCases) { provider in
                     Section(provider.name) {
                         if model.cloud.signedIn.contains(provider) {
@@ -29,14 +33,16 @@ struct CloudView: View {
             }
             .scrollContentBackground(.hidden)
             .background(Theme.background)
-            .navigationTitle("Đám mây")
+            .navigationTitle("Clouds")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Xong") { dismiss() } }
         }
         .safeAreaInset(edge: .bottom) {
             if model.shownTrack != nil { PlayerBar(model: model) }
         }
-        .alert("Thông báo", isPresented: Binding(get: { model.message != nil },
+        .sheet(isPresented: $showingLinks) { LinksView(model: model) }
+        // While the link sheet is up it shows the message itself.
+        .alert("Thông báo", isPresented: Binding(get: { model.message != nil && !showingLinks },
                                                 set: { if !$0 { model.message = nil } })) {
         } message: {
             Text(model.message ?? "")
