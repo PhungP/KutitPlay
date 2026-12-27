@@ -14,6 +14,8 @@ final class AppModel {
         let id: String
         let name: String
         let isAvailable: Bool
+        /// Where a folder of the Files app lives, to tell two of the same name apart.
+        var place: String?
     }
 
     private(set) var library = LibraryIndex()
@@ -29,7 +31,13 @@ final class AppModel {
     private(set) var favorites: [Track] = []
     private(set) var favoriteRefs: Set<TrackRef> = []
     private(set) var playlists: [Playlist] = []
-    private(set) var scanStatus: String?
+    /// What each source being scanned is doing.
+    private(set) var scans: [String: String] = [:]
+    /// Sources whose last scan failed.
+    private(set) var failedScans: Set<String> = []
+    private(set) var importedFiles: [ImportedFile] = []
+    /// Tracks each source has put into the library, shown or not.
+    private(set) var trackCounts: [String: Int] = [:]
     private(set) var cloudStatus: String?
     /// A Drive folder opened from a pasted link.
     var linkedFolder: CloudItem?
@@ -41,7 +49,7 @@ final class AppModel {
     let controller: PlaybackController
     let artwork = ArtworkStore(folder: .applicationSupportDirectory.appending(path: "Artwork"))
 
-    private static let documentsID = "documents"
+    static let documentsID = "documents"
     private static let offlineKey = "offlineRoots"
     private static let hiddenKey = "hiddenRoots"
     private let network = NWPathMonitor()
@@ -52,9 +60,9 @@ final class AppModel {
     private var media: SystemMediaControls?
     /// Resolved folders. Security-scoped access stays open while the app runs, for playback.
     private var urls: [String: URL] = [:]
-    private var scanning = false
-    private var scanRequested = false
-    private var scanCloud = false
+    /// One task per source, so that a slow or stuck one holds up no other.
+    private var scanTasks: [String: Task<Void, Never>] = [:]
+    private var scanAgain: Set<String> = []
     private var lastScanReload = ContinuousClock.now
     /// Library tracks by record id, to show what has been learnt about a queued track.
     private var tracksByID: [UUID: Track] = [:]
@@ -245,7 +253,13 @@ final class AppModel {
         do {
             folders = try store.roots().map { root in
                 if urls[root.id] == nil { urls[root.id] = resolve(root) }
-                return Folder(id: root.id, name: root.name, isAvailable: urls[root.id] != nil)
+                // The imported files' folder is stored under its first name; it is shown under a clearer one.
+                let name = root.id == Self.documentsID ? String(localized: "File đã nhập") : root.name
+                let path = root.bookmark == nil ? nil : urls[root.id]?.path
+                let place = path.map {
+                    $0.contains("Mobile Documents") ? "iCloud Drive" : String(localized: "Trên thiết bị")
+                }
+                return Folder(id: root.id, name: name, isAvailable: urls[root.id] != nil, place: place)
             }
         } catch {
             message = String(localized: "Không đọc được danh sách thư mục: \(error.localizedDescription)")
@@ -272,9 +286,10 @@ final class AppModel {
             message = String(localized: "Không được phép đọc thư mục này.")
             return
         }
-        let path = url.standardizedFileURL.path
+        // Resolved: the same folder can be named with and without "/private".
+        let path = url.resolvingSymlinksInPath().path
         let overlaps = (urls.values.filter(\.isFileURL) + [documents]).contains {
-            let other = $0.standardizedFileURL.path
+            let other = $0.resolvingSymlinksInPath().path
             return path == other || path.hasPrefix(other + "/") || other.hasPrefix(path + "/")
         }
         guard !overlaps else {
@@ -286,17 +301,19 @@ final class AppModel {
             let root = LibraryRoot(name: url.lastPathComponent, bookmark: try url.bookmarkData())
             try store.save(root)
             urls[root.id] = url
+            resolveFolders()
+            scan(root.id)
         } catch {
             url.stopAccessingSecurityScopedResource()
             message = String(localized: "Không thêm được thư mục: \(error.localizedDescription)")
-            return
         }
-        resolveFolders()
-        Task { await rescan() }
     }
 
     func removeFolder(_ id: String) {
         guard id != Self.documentsID, let store else { return }
+        scanTasks[id]?.cancel()
+        scanAgain.remove(id)
+        failedScans.remove(id)
         do {
             try store.remove(rootID: id)
             urls.removeValue(forKey: id)?.stopAccessingSecurityScopedResource()
@@ -401,77 +418,93 @@ final class AppModel {
         }
     }
 
-    /// Cloud folders are listed only when asked: it needs the network and a sign-in.
+    var scanStatus: String? {
+        let active = folders.compactMap { scans[$0.id] }
+        guard let first = active.first else { return nil }
+        return active.count > 1 ? "\(first) (+\(active.count - 1))" : first
+    }
+
+    /// Scans every source. Cloud and server folders are listed only when asked, or when they have
+    /// nothing yet: it needs the network and a sign-in.
     func rescan(includingCloud: Bool = false) async {
         guard let store else { return }
-        if includingCloud {
-            scanCloud = true
-            triedTags = []
-            await checkSources()
+        // What has come back within reach is scanned too.
+        if includingCloud { await checkSources() }
+        resolveFolders()
+        let remote = Set(((try? store.roots()) ?? []).filter { $0.cloud != nil || $0.media != nil }.map(\.id))
+        for folder in folders {
+            if remote.contains(folder.id) && !includingCloud
+                && (try? store.tracks(in: [folder.id: documents]).isEmpty) != true { continue }
+            if offline.contains(folder.id) { continue }
+            scan(folder.id)
         }
-        // A request during a scan makes the running one go round again.
-        scanRequested = true
-        guard !scanning else { return }
-        scanning = true
-        defer {
-            scanning = false
-            scanStatus = nil
+    }
+
+    /// Scans one source. Asked again while it runs, it goes round once more afterwards.
+    func scan(_ id: String) {
+        guard scanTasks[id] == nil else {
+            scanAgain.insert(id)
+            return
         }
-        let scanner = LibraryScanner(store: store, artwork: artwork)
-        while scanRequested {
-            scanRequested = false
-            resolveFolders()
-            let cloudRoots = Dictionary(uniqueKeysWithValues: ((try? store.roots()) ?? [])
-                .compactMap { root in root.cloud.map { (root.id, $0) } })
-            let mediaRoots = Dictionary(uniqueKeysWithValues: ((try? store.roots()) ?? [])
-                .compactMap { root in root.media.map { (root.id, $0) } })
-            let withCloud = scanCloud
-            scanCloud = false
-            var failed: [String] = []
-            var unreadFolders = 0
-            for folder in folders {
-                // Without being asked, only a folder that has nothing yet: its scan never got far.
-                if (cloudRoots[folder.id] != nil || mediaRoots[folder.id] != nil) && !withCloud
-                    && ((try? store.tracks(in: [folder.id: documents]).isEmpty) != true) { continue }
-                if offline.contains(folder.id) { continue }
-                guard let url = urls[folder.id] else { failed.append(folder.name); continue }
-                scanStatus = String(localized: "Đang quét \(folder.name)…")
-                do {
-                    let name = folder.name
-                    let progress: @Sendable (Int, Int) -> Void = { [weak self] done, total in
-                        Task { @MainActor in
-                            guard let self, self.scanning else { return }
-                            self.scanStatus = total > 0 ? String(localized: "Đang quét \(name): \(done)/\(total)")
-                                : String(localized: "Đang quét \(name): \(done) bài")
-                            // A long walk shows what it has found now and then.
-                            if total == 0, self.lastScanReload.duration(to: .now) > .seconds(5) {
-                                self.lastScanReload = .now
-                                await self.reloadTracks()
-                            }
-                        }
-                    }
-                    if let cloudFolder = cloudRoots[folder.id] {
-                        let cloudScanner = CloudScanner(store: store, artwork: artwork,
-                                                        access: streams.access(cloudFolder.provider))
-                        unreadFolders += try await cloudScanner.scan(rootID: folder.id, folder: cloudFolder,
-                                                                     progress: progress).unreadFolders
-                    } else if let mediaFolder = mediaRoots[folder.id] {
-                        let server = MediaServer(name: folder.name, control: mediaFolder.control)
-                        let mediaScanner = MediaScanner(store: store, artwork: artwork,
-                                                        access: CloudStreams.access(server))
-                        _ = try await mediaScanner.scan(rootID: folder.id, folder: mediaFolder, progress: progress)
-                    } else {
-                        _ = try await scanner.scan(rootID: folder.id, folder: url, progress: progress)
-                    }
-                } catch {
-                    // A folder removed while it was being scanned is not a failure.
-                    if urls[folder.id] != nil { failed.append(folder.name) }
+        scanTasks[id] = Task {
+            repeat {
+                scanAgain.remove(id)
+                await performScan(id)
+            } while scanAgain.contains(id) && !Task.isCancelled
+            scanTasks[id] = nil
+            scans[id] = nil
+        }
+    }
+
+    private func performScan(_ id: String) async {
+        guard let store else { return }
+        resolveFolders()
+        if offline.contains(id) { await checkSources() }
+        guard !offline.contains(id), let folder = folders.first(where: { $0.id == id }),
+              let root = (try? store.roots())?.first(where: { $0.id == id }) else { return }
+        let name = folder.name
+        failedScans.remove(id)
+        guard let url = urls[id] else {
+            failedScans.insert(id)
+            message = String(localized: "Không quét được: \(name)")
+            return
+        }
+        scans[id] = String(localized: "Đang quét \(name)…")
+        if root.cloud != nil { triedTags = [] }
+        let progress: @Sendable (Int, Int) -> Void = { [weak self] done, total in
+            Task { @MainActor in
+                guard let self, self.scans[id] != nil, total > 0 || done > 0 else { return }
+                self.scans[id] = total > 0 ? String(localized: "Đang quét \(name): \(done)/\(total)")
+                    : String(localized: "Đang quét \(name): \(done) bài")
+                // A long scan shows what it has found now and then.
+                if self.lastScanReload.duration(to: .now) > .seconds(5) {
+                    self.lastScanReload = .now
+                    await self.reloadTracks()
                 }
-                await reloadTracks()
             }
-            if !failed.isEmpty { message = String(localized: "Không quét được: \(failed.joined(separator: ", "))") }
-            else if unreadFolders > 0 { message = String(localized: "Bỏ qua \(unreadFolders) thư mục không mở được.") }
         }
+        do {
+            if let cloudFolder = root.cloud {
+                let scanner = CloudScanner(store: store, artwork: artwork,
+                                           access: streams.access(cloudFolder.provider))
+                let unread = try await scanner.scan(rootID: id, folder: cloudFolder, progress: progress).unreadFolders
+                if unread > 0 { message = String(localized: "Bỏ qua \(unread) thư mục không mở được.") }
+            } else if let mediaFolder = root.media {
+                let server = MediaServer(name: name, control: mediaFolder.control)
+                let scanner = MediaScanner(store: store, artwork: artwork, access: CloudStreams.access(server))
+                _ = try await scanner.scan(rootID: id, folder: mediaFolder, progress: progress)
+            } else {
+                let scanner = LibraryScanner(store: store, artwork: artwork)
+                _ = try await scanner.scan(rootID: id, folder: url, progress: progress)
+            }
+        } catch {
+            // A folder removed while it was being scanned is not a failure.
+            if urls[id] != nil && !Task.isCancelled {
+                failedScans.insert(id)
+                message = String(localized: "Không quét được: \(name)")
+            }
+        }
+        await reloadTracks()
     }
 
     private func reloadTracks() async {
@@ -480,16 +513,18 @@ final class AppModel {
         let hidden = offline.union(hiddenSources)
         let paths = HiddenPaths(hiddenFolders.map(\.key))
         let sources = Dictionary(uniqueKeysWithValues: ((try? store.roots()) ?? []).map { ($0.id, hidingSource($0)) })
-        let names = Dictionary(uniqueKeysWithValues: self.folders.map { ($0.id, $0.name) })
+        // Stored names: saved playlists and favourites are found again by them.
+        let names = Dictionary(uniqueKeysWithValues: ((try? store.roots()) ?? []).map { ($0.id, $0.name) })
         do {
-            (library, resolver) = try await Task.detached {
+            (library, resolver, trackCounts) = try await Task.detached {
                 let tracks = try store.tracks(in: folders)
                 // Playlists, favourites and the queue keep knowing the hidden tracks.
                 return (LibraryIndex(tracks: tracks.filter {
                             !hidden.contains($0.ref.rootID)
                                 && !paths.hides(source: sources[$0.ref.rootID] ?? $0.ref.rootID, path: $0.ref.path)
                         }),
-                        TrackResolver(tracks: tracks, folderNames: names))
+                        TrackResolver(tracks: tracks, folderNames: names),
+                        tracks.reduce(into: [String: Int]()) { $0[$1.ref.rootID, default: 0] += 1 })
             }.value
             tracksByID = Dictionary(library.tracks.map { ($0.id, $0) }) { first, _ in first }
             reloadUserData()
@@ -497,6 +532,32 @@ final class AppModel {
         } catch {
             message = String(localized: "Không đọc được thư viện: \(error.localizedDescription)")
         }
+    }
+
+    /// A music file the app keeps a copy of.
+    struct ImportedFile: Identifiable {
+        let url: URL
+        /// Its path under Documents.
+        let name: String
+        let size: Int
+        var id: URL { url }
+    }
+
+    func refreshImportedFiles() {
+        let walker = FileManager.default.enumerator(at: documents, includingPropertiesForKeys: [.fileSizeKey],
+                                                    options: [.skipsHiddenFiles, .producesRelativePathURLs])
+        importedFiles = (walker?.allObjects as? [URL] ?? []).filter { isAudio($0.lastPathComponent) }
+            .map { ImportedFile(url: $0.absoluteURL, name: $0.relativePath,
+                                size: (try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// Deletes the app's own copy. What it was imported from is not touched.
+    func delete(_ file: ImportedFile) {
+        do { try FileManager.default.removeItem(at: file.url) }
+        catch { message = String(localized: "Không xoá được: \(error.localizedDescription)") }
+        refreshImportedFiles()
+        scan(Self.documentsID)
     }
 
     /// Copies picked files into Documents. Existing files are never overwritten.
@@ -518,8 +579,13 @@ final class AppModel {
                 }
                 return failed
             }.value
+            let copied = sources.count - failed.count
             if !failed.isEmpty { message = String(localized: "Không nhập được: \(failed.joined(separator: ", "))") }
-            await rescan()
+            else if copied > 0 {
+                message = String(localized: "Đã nhập \(copied) file. Xem ở Thư mục → File đã nhập.")
+            }
+            refreshImportedFiles()
+            scan(Self.documentsID)
         }
     }
 
@@ -635,7 +701,7 @@ final class AppModel {
             return
         }
         resolveFolders()
-        Task { await rescan(includingCloud: true) }
+        if let root = (try? store.roots())?.first(where: { $0.media == added }) { scan(root.id) }
     }
 
     /// Keeps a cloud folder in the library: its tags and covers are read, its audio stays in the cloud.
@@ -655,7 +721,9 @@ final class AppModel {
             return
         }
         resolveFolders()
-        Task { await rescan(includingCloud: true) }
+        if let root = (try? store.roots())?.first(where: {
+            $0.cloud?.provider == provider && $0.cloud?.folderID == folder.id
+        }) { scan(root.id) }
     }
 
     // MARK: - Saved links
@@ -696,7 +764,7 @@ final class AppModel {
                 removeFolder(root.id)
             }
         } else if link.inLibrary, let root = roots.first(where: { $0.cloud?.folderID == CloudAPI.savedLinksID }) {
-            if links.contains(where: \.inLibrary) { Task { await rescan(includingCloud: true) } }
+            if links.contains(where: \.inLibrary) { scan(root.id) }
             else { removeFolder(root.id) }
         }
     }
@@ -735,7 +803,9 @@ final class AppModel {
         }
         message = String(localized: "Đang thêm vào thư viện. Giữ app mở đến khi quét xong.")
         resolveFolders()
-        Task { await rescan(includingCloud: true) }
+        if let root = (try? store.roots())?.first(where: { $0.cloud?.folderID == CloudAPI.savedLinksID }) {
+            scan(root.id)
+        }
     }
 
     /// The library's current knowledge of a track; a queued copy may predate its tags.
@@ -761,7 +831,7 @@ final class AppModel {
         let track = latest(track)
         guard track.url.isFileURL, track.metadata.sampleRate == nil, triedTags.insert(track.id).inserted
         else { return }
-        Task { await rescan() }
+        scan(track.ref.rootID)
     }
 
     /// One file at a time, the most recently shown first.

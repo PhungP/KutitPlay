@@ -17,6 +17,10 @@ struct AboutView: View {
                     .accessibilityElement(children: .combine)
                     Text("Trình phát nhạc cho file của bạn: trên máy, NAS và Google Drive, OneDrive. Phát WAV, AIFF, ALAC, FLAC, MP3, AAC.")
                 }
+                Section("Nhà phát triển") {
+                    Text(verbatim: "Phan Kim Phụng")
+                    Link("Mã nguồn trên GitHub", destination: URL(string: "https://github.com/PhungP/KutitPlay")!)
+                }
                 Section("Quyền riêng tư") {
                     Text("KutitPlay không tự thu thập dữ liệu và không theo dõi bạn. Ứng dụng chỉ kết nối đến nguồn nhạc bạn thêm, loa bạn chọn, và MusicBrainz, iTunes, Deezer khi bạn mở màn tìm ảnh bìa.")
                     Text("Riêng Google Cast dùng thư viện của Google. Khi mở màn đang phát hoặc chọn loa, thư viện này được bật và tự gửi dữ liệu chẩn đoán, sử dụng cho Google.")

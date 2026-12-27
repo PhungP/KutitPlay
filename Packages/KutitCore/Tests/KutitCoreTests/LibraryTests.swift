@@ -189,3 +189,19 @@ private func be(_ n: Int) -> Data { Data(le(n).reversed()) }
     #expect(try library.tracks().count == 10_000)
     print("10k load: \(clock.now - start)")
 }
+
+@Test func aFileThatNeverAnswersDoesNotStopTheFolder() async throws {
+    let library = try Library()
+    try library.add("a.wav", wav())
+    try library.add("stuck.wav", wav())
+    let scanner = LibraryScanner(store: library.store, artwork: library.artwork, readTimeout: 0.2) { url in
+        if url.lastPathComponent == "stuck.wav" { try? await Task.sleep(for: .seconds(60)) }
+        return await MetadataReader.read(url)
+    }
+    #expect(try await scanner.scan(rootID: "r", folder: library.music) == ScanResult(added: 2))
+    let tracks = try library.tracks()
+    #expect(tracks.first { $0.title == "a" }?.metadata.sampleRate == 44_100)
+    #expect(tracks.first { $0.title == "stuck" }?.metadata.sampleRate == nil)
+    // Read again once it answers.
+    #expect(try await library.scan() == ScanResult(updated: 1))
+}

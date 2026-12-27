@@ -146,20 +146,51 @@ struct FolderList: View {
     let model: AppModel
 
     var body: some View {
-        let used = Set(model.library.tracks.map(\.ref.rootID))
         List {
-            ForEach(model.folders.filter { used.contains($0.id) }) { folder in
+            ForEach(model.folders.filter { !model.hiddenSources.contains($0.id) && !model.offline.contains($0.id) }) { folder in
                 NavigationLink(value: Destination.folder(rootID: folder.id, path: "")) {
-                    Label(folder.name, systemImage: "folder").foregroundStyle(Theme.text)
+                    HStack {
+                        Image(systemName: "folder").foregroundStyle(Theme.accent)
+                        SourceLabel(model: model, folder: folder)
+                    }
                 }
+                .swipeActions(edge: .leading) {
+                    Button("Quét", systemImage: "arrow.clockwise") { model.scan(folder.id) }.tint(Theme.accent)
+                }
+                .contextMenu { Button("Quét", systemImage: "arrow.clockwise") { model.scan(folder.id) } }
                 .listRowBackground(Theme.surface)
             }
-            // All of them here: a root with everything in it hidden is not listed above.
+            // All of them here: they belong to the folders above.
             HiddenRows(model: model, folders: model.hiddenFolders)
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(Theme.background)
+    }
+}
+
+/// A source's name with what it holds and what is happening to it.
+struct SourceLabel: View {
+    let model: AppModel
+    let folder: AppModel.Folder
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(folder.name).foregroundStyle(Theme.text)
+            if let status = model.scans[folder.id] {
+                Text(status).font(.caption).foregroundStyle(Theme.accent)
+            } else if !folder.isAvailable {
+                Text("Không truy cập được. Gỡ rồi thêm lại.").font(.caption).foregroundStyle(.orange)
+            } else if model.offline.contains(folder.id) {
+                Text("Không kết nối được. Nhạc tạm ẩn.").font(.caption).foregroundStyle(.orange)
+            } else if model.failedScans.contains(folder.id) {
+                Text("Lần quét gần nhất không thành công.").font(.caption).foregroundStyle(.orange)
+            } else {
+                Text([folder.place, String(localized: "\(model.trackCounts[folder.id] ?? 0) bài")]
+                    .compactMap { $0 }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(Theme.secondary)
+            }
+        }
     }
 }
 
@@ -175,6 +206,19 @@ private struct FolderBrowser: View {
         }, hideFolder: { name in
             model.hide(name, at: path.isEmpty ? name : "\(path)/\(name)", rootID: rootID)
         }, hidden: model.hidden(in: path, rootID: rootID))
+        .overlay {
+            if inside.tracks.isEmpty && inside.folders.isEmpty && model.hidden(in: path, rootID: rootID).isEmpty {
+                ContentUnavailableView("Chưa có bài nào", systemImage: "music.note",
+                                       description: Text(model.scans[rootID] ?? String(localized: "Đọc được WAV, AIFF, ALAC, FLAC, MP3, AAC. Bấm nút quét để tìm lại.")))
+            }
+        }
+        .toolbar {
+            if model.scans[rootID] == nil {
+                Button("Quét", systemImage: "arrow.clockwise") { model.scan(rootID) }
+            } else {
+                ProgressView()
+            }
+        }
         .navigationTitle(path.isEmpty ? model.folders.first { $0.id == rootID }?.name ?? ""
                                       : (path as NSString).lastPathComponent)
         .navigationBarTitleDisplayMode(.inline)

@@ -14,7 +14,8 @@ struct LibraryView: View {
     @State private var showingFolders = false
     @State private var section = Section.albums
     @State private var query = ""
-    @State private var showingLinks = false
+    @State private var showingFiles = false
+    @State private var managingFolders = false
     @State private var showingCloud = false
     @State private var showingNetwork = false
     @State private var showingAbout = false
@@ -43,7 +44,8 @@ struct LibraryView: View {
         NavigationStack {
             content
             .overlay {
-                if model.library.tracks.isEmpty && model.scanStatus == nil { empty }
+                // The folder list shows the sources themselves, also while they hold nothing.
+                if model.library.tracks.isEmpty && model.scanStatus == nil && section != .folders { empty }
             }
             // On its side the system's floating field covers too much of the list: a button opens a search page.
             .modifier(SearchField(query: $query, shown: !sideways))
@@ -64,10 +66,12 @@ struct LibraryView: View {
             .sheet(isPresented: $showingFolders) { FoldersView(model: model) }
             .sheet(isPresented: $showingCloud) { CloudView(model: model) }
             .sheet(isPresented: $showingNetwork) { NetworkView(model: model) }
-            .sheet(isPresented: $showingLinks) { LinksView(model: model) }
+            .sheet(isPresented: $showingFiles) { ImportedFilesView(model: model) }
+            .sheet(isPresented: $managingFolders) { ManageFoldersView(model: model) }
             .sheet(isPresented: $showingAbout) { AboutView() }
             // While the cloud sheet is up it shows the message itself.
-            .alert("Thông báo", isPresented: Binding(get: { model.message != nil && !showingCloud && !showingNetwork && !showingLinks },
+            .alert("Thông báo", isPresented: Binding(get: { model.message != nil && !showingCloud && !showingNetwork
+                                                        && !showingFiles && !managingFolders },
                                                     set: { if !$0 { model.message = nil } })) {
             } message: {
                 Text(model.message ?? "")
@@ -98,13 +102,11 @@ struct LibraryView: View {
                 Label("Playlist", systemImage: "music.note.list")
             }
             Menu("Thêm", systemImage: "plus") {
-                Button("Thêm thư mục", systemImage: "folder.badge.plus") { pick(.folder) }
-                Button("Nhập file", systemImage: "square.and.arrow.down") { pick(.files) }
-                Button("Phát từ link", systemImage: "link") { showingLinks = true }
-                Button("Google Drive, OneDrive", systemImage: "cloud") { showingCloud = true }
+                Button("File", systemImage: "doc") { showingFiles = true }
+                Button("Thư mục", systemImage: "folder") { managingFolders = true }
+                Button("Clouds", systemImage: "cloud") { showingCloud = true }
                 Button("Máy chủ NAS, UPnP", systemImage: "server.rack") { showingNetwork = true }
-                Button("Nguồn nhạc: hiện, ẩn", systemImage: "folder") { showingFolders = true }
-                Button("Quét lại", systemImage: "arrow.clockwise") { Task { await model.rescan(includingCloud: true) } }
+                Button("Nguồn nhạc", systemImage: "eye") { showingFolders = true }
                 Button("Giới thiệu", systemImage: "info.circle") { showingAbout = true }
             }
         }
@@ -146,7 +148,7 @@ struct LibraryView: View {
             } description: {
                 Text("Một số nguồn hoặc thư mục đang ẩn.")
             } actions: {
-                Button("Nguồn nhạc: hiện, ẩn") { showingFolders = true }
+                Button("Nguồn nhạc") { showingFolders = true }
             }
         } else if !model.offline.isEmpty {
             ContentUnavailableView("Không kết nối được", systemImage: "wifi.slash",

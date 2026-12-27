@@ -24,9 +24,26 @@ public struct LibraryScanner: Sendable {
     private let store: LibraryStore
     private let artwork: ArtworkStore
 
-    public init(store: LibraryStore, artwork: ArtworkStore) {
+    private let read: @Sendable (URL) async -> MetadataReader.Result
+    private let readTimeout: TimeInterval
+
+    public init(store: LibraryStore, artwork: ArtworkStore, readTimeout: TimeInterval = 20,
+                read: @escaping @Sendable (URL) async -> MetadataReader.Result = { await MetadataReader.read($0) }) {
         self.store = store
         self.artwork = artwork
+        self.readTimeout = readTimeout
+        self.read = read
+    }
+
+    /// Nil when the file does not answer in time: an app that provides it can leave a read hanging,
+    /// and one such file must not stop the rest of the folder.
+    private func readInTime(_ url: URL) async -> MetadataReader.Result? {
+        await withCheckedContinuation { continuation in
+            let once = Once<MetadataReader.Result?>(continuation)
+            let read = read
+            Task.detached { once.resume(await read(url)) }
+            DispatchQueue.global().asyncAfter(deadline: .now() + readTimeout) { once.resume(nil) }
+        }
     }
 
     private struct File {
@@ -48,15 +65,31 @@ public struct LibraryScanner: Sendable {
         var result = ScanResult()
         var batch: [TrackRecord] = []
         var covers: [URL: String?] = [:]
+        var written = ContinuousClock.now
+        var reported = ContinuousClock.now
+        progress(0, files.count)
         for (index, file) in files.enumerated() {
             try Task.checkCancellation()
+            // What has been read shows up while a slow folder is still going.
+            if batch.count >= Self.batchSize || (!batch.isEmpty && written.duration(to: .now) > .seconds(3)) {
+                try await write(batch)
+                batch.removeAll()
+                written = .now
+                progress(index, files.count)
+                reported = .now
+            } else if reported.duration(to: .now) > .seconds(1) {
+                progress(index, files.count)
+                reported = .now
+            }
             let old = existing.removeValue(forKey: file.path)
             if let old, old.size == file.size, old.modified == file.modified,
                // Listed before it was downloaded: read it now that it is here.
                !(old.readable && old.sampleRate == nil && file.isDownloaded) { continue }
 
-            // Reading would download it. The folder stands in for the album until it arrives.
-            if !file.isDownloaded {
+            let answer = file.isDownloaded ? await readInTime(file.url) : nil
+            // Reading would download it, or it did not answer. The folder stands in for the album
+            // until it can be read.
+            guard let read = answer else {
                 if let old, old.sampleRate != nil { continue }
                 let parent = (file.path as NSString).deletingLastPathComponent
                 batch.append(TrackRecord(
@@ -69,7 +102,6 @@ public struct LibraryScanner: Sendable {
                 continue
             }
 
-            let read = await MetadataReader.read(file.url)
             var cover = read.picture.flatMap(artwork.save)
             if cover == nil && read.isReadable {
                 let parent = file.url.deletingLastPathComponent()
@@ -85,11 +117,6 @@ public struct LibraryScanner: Sendable {
                 sampleRate: m.sampleRate, bitDepth: m.bitDepth))
             if old == nil { result.added += 1 } else { result.updated += 1 }
             if !read.isReadable { result.unreadable += 1 }
-            if batch.count >= Self.batchSize {
-                try await write(batch)
-                batch.removeAll()
-                progress(index + 1, files.count)
-            }
         }
         try await write(batch)
 
