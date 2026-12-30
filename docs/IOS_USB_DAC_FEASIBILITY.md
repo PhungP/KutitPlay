@@ -90,6 +90,18 @@ Danh sách này rộng hơn số của HiFiGo ở trên (192 kHz, 24-bit). Khai 
 - Cắm lại (cổng như lần đầu): High Speed, và **cả 8 mức 44,1 → 384 kHz đều đổi được**, đọc lại khớp, trong hog mode. Đèn không được theo dõi trong lần chạy này. Chưa đo bằng tín hiệu; 705,6 và 768 kHz chưa thử.
 - Hệ quả cho thiết kế: phải đọc lại danh sách rate mỗi lần thiết bị được cắm, không lưu cố định theo VID/PID.
 
+**Đèn PO100 trên iPhone 15 Pro Max (chủ dự án quan sát, 30/12/2026)** — iOS 26.2.1, cổng USB-C, KutitPlay (RemoteIO), file thử 1 kHz 24-bit −40 dBFS:
+
+| Tần số của file | Màu đèn |
+|---|---|
+| 44,1 / 48 kHz | Xanh lá |
+| 88,2 / 96 kHz | Xanh dương |
+| 176,4 / 192 kHz | Đỏ |
+
+- **Confirmed** cho tổ hợp này: PO100 nhận ba nhóm tần số khác nhau, tức iOS **không** giới hạn đường USB này ở 44,1/48 kHz.
+- **Confirmed** (chủ dự án báo, đọc trên màn Thông tin âm thanh): "Tần số hệ thống báo" đúng bằng tần số của file ở 88,2 và 96 kHz, hai mức được hỏi riêng. Các mức còn lại chưa có báo cáo từng giá trị.
+- **Unverified:** bit depth gửi qua USB, và tính bit-perfect (chưa có phép đo ngoài).
+
 ## 5. Session, volume, xử lý của hệ thống
 
 | Mục | Kết luận |
