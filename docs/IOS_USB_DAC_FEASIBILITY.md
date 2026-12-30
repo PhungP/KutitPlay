@@ -66,7 +66,7 @@ Theo [manual chính hãng](https://www.smsl-audio.com/upload/portal/download/SU1
 | MacBook Air M2, macOS 15.8.5 | Máy build |
 | "iPad 4" | Chưa rõ đời. iPad thế hệ 4 (2012) không chạy được iOS 17 |
 
-PO100 bản thường: chưa đọc được manual của hãng. Theo [HiFiGo](https://hifigo.com/blogs/news/s-m-s-l-po100-latest-usb-type-c-digital-audio-interface) (nguồn thứ cấp): 44,1–192 kHz, 16/24-bit, DoP64; đèn xanh dương cho 44,1/48, đỏ cho 88,2–192 và DSD; dùng được với iOS. Nguồn khác ghi màu khác (xanh lá / xanh dương / đỏ), nên **hiệu chuẩn màu trên Mac trước** (Audio MIDI Setup, đổi từng rate, ghi màu). Đèn chỉ trả lời được rate trên 48 kHz có tới hay không, không chứng minh bit-perfect.
+PO100 bản thường, theo tờ hướng dẫn in của hãng (chủ dự án chụp, 30/12/2026): thiết kế XMOS, vào USB-C, ra quang và đồng trục; ngõ ra 16/24-bit, 44,1–192 kHz, DoP64. Đèn: **xanh lá** 44,1/48 · **xanh dương** 88,2/96 · **đỏ** 176,4/192 · **trắng** DSD. Đèn chỉ cho biết nhóm tần số, không chứng minh bit-perfect.
 
 **Đo trên MacBook Air M2, macOS 15.8.5 (22/12/2026, `prototypes/macos-device-probe`)** — Confirmed cho những gì thiết bị **khai báo** qua Core Audio:
 
@@ -89,6 +89,19 @@ Danh sách này rộng hơn số của HiFiGo ở trên (192 kHz, 24-bit). Khai 
 - 176,4 kHz trở lên bị từ chối (`!dat`). Lần cắm này macOS thấy PO100 ở **Full Speed (12 Mb/s)** và chỉ khai báo tối đa 96 kHz; lần đo trước là High Speed (480 Mb/s), tối đa 768 kHz. Nguyên nhân (cổng, cáp hay tiếp xúc): **chưa xác định**.
 - Cắm lại (cổng như lần đầu): High Speed, và **cả 8 mức 44,1 → 384 kHz đều đổi được**, đọc lại khớp, trong hog mode. Đèn không được theo dõi trong lần chạy này. Chưa đo bằng tín hiệu; 705,6 và 768 kHz chưa thử.
 - Hệ quả cho thiết kế: phải đọc lại danh sách rate mỗi lần thiết bị được cắm, không lưu cố định theo VID/PID.
+
+**Đèn PO100 trên iPhone 15 Pro Max (chủ dự án quan sát, 30/12/2026)** — iOS 26.2.1, cổng USB-C, KutitPlay (RemoteIO), file thử 1 kHz 24-bit −40 dBFS:
+
+| Tần số của file | Màu đèn |
+|---|---|
+| 44,1 / 48 kHz | Xanh lá |
+| 88,2 / 96 kHz | Xanh dương |
+| 176,4 / 192 kHz | Đỏ |
+
+- Ba màu khớp đúng bảng đèn trong tờ hướng dẫn của hãng ở trên.
+- **Confirmed** cho tổ hợp này: PO100 nhận ba nhóm tần số khác nhau, tức iOS **không** giới hạn đường USB này ở 44,1/48 kHz.
+- **Confirmed** (chủ dự án báo, đọc trên màn Thông tin âm thanh): "Tần số hệ thống báo" đúng bằng tần số của file ở 88,2 và 96 kHz, hai mức được hỏi riêng. Các mức còn lại chưa có báo cáo từng giá trị.
+- **Unverified:** bit depth gửi qua USB, và tính bit-perfect (chưa có phép đo ngoài).
 
 ## 5. Session, volume, xử lý của hệ thống
 
