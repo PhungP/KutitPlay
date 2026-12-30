@@ -87,3 +87,12 @@ private func track(_ path: String, album: String? = nil, artist: String? = nil, 
     print("10k search: \(clock.now - start)")
     #expect(index.albums.count == 834)
 }
+
+/// A large library without tags lands in one group; building it must not grow with the square of its size.
+@Test(.timeLimit(.minutes(1))) func aLargeUntaggedLibraryIsIndexedQuickly() {
+    let tracks = (0..<30_000).map { Track(url: URL(filePath: "/music/\($0 / 10)/\($0).flac")) }
+    let index = LibraryIndex(tracks: tracks)
+    #expect(index.artists.map(\.tracks.count) == [30_000])
+    #expect(index.genres.map(\.tracks.count) == [30_000])
+    #expect(index.albums.map(\.tracks.count) == [30_000])
+}

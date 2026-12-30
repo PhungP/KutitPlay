@@ -70,6 +70,8 @@ final class AppModel {
     private var wantedTags: [Track] = []
     private var triedTags: Set<UUID> = []
     private var readingTags = false
+    /// The saved library and queue being brought back at launch.
+    private var loading: Task<Void, Never>?
     /// Nil when user data cannot be read; nothing is then written over it.
     private var userData: UserDataStore?
     /// False until the saved queue is back in full, so a partial one never replaces it.
@@ -112,10 +114,14 @@ final class AppModel {
                 await self?.saveQueue()
             }
         }
-        Task {
+        let loading = Task {
             resolveFolders()
             await reloadTracks()  // show the saved index before looking for changes
             await restoreQueue()
+        }
+        self.loading = loading
+        Task {
+            await loading.value
             if SpeakerOutput.lastWasCast { Cast.setUp(self) }
             Task { await speaker.reconnect() }
             await checkSources()
@@ -587,6 +593,52 @@ final class AppModel {
             refreshImportedFiles()
             scan(Self.documentsID)
         }
+    }
+
+    /// A music file handed over by another app, such as Files: it is kept like an imported one, and played.
+    func open(_ url: URL) {
+        guard url.isFileURL, isAudio(url.lastPathComponent) else { return }
+        let documents = documents
+        Task {
+            await loading?.value  // or the restored queue would take the place of this file
+            let file: URL
+            do {
+                file = try await Task.detached { try Self.keep(url, in: documents) }.value
+            } catch {
+                message = String(localized: "Không nhập được: \(url.lastPathComponent)")
+                return
+            }
+            refreshImportedFiles()
+            scan(Self.documentsID)
+            await scanTasks[Self.documentsID]?.value
+            let path = file.resolvingSymlinksInPath().path
+            let track = library.tracks.first {
+                $0.ref.rootID == Self.documentsID && $0.url.resolvingSymlinksInPath().path == path
+            }
+            // Not in the library when imported files are hidden from it.
+            let playing = track ?? Track(url: file)
+            play(playing, in: [playing])
+        }
+    }
+
+    /// The app's own copy of `source`: the file itself if it is already here, or one imported earlier.
+    /// Existing files are never overwritten.
+    private nonisolated static func keep(_ source: URL, in documents: URL) throws -> URL {
+        if source.resolvingSymlinksInPath().path.hasPrefix(documents.resolvingSymlinksInPath().path + "/") {
+            return source
+        }
+        let scoped = source.startAccessingSecurityScopedResource()
+        defer { if scoped { source.stopAccessingSecurityScopedResource() } }
+        let name = source.lastPathComponent as NSString
+        var target = documents.appending(path: name as String)
+        var number = 1
+        while FileManager.default.fileExists(atPath: target.path) {
+            if FileManager.default.contentsEqual(atPath: source.path, andPath: target.path) { return target }
+            number += 1
+            target = documents.appending(path: "\(name.deletingPathExtension) \(number).\(name.pathExtension)")
+        }
+        try coordinatedCopy(source, to: target)
+        return target
     }
 
     /// A coordinated read makes a cloud provider fetch the file before it is copied.

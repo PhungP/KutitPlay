@@ -10,6 +10,7 @@ struct KutitPlayApp: App {
             LibraryView(model: model)
                 .preferredColorScheme(.dark)
                 .tint(Theme.accent)
+                .onOpenURL { model.open($0) }
         }
         .onChange(of: phase) { _, phase in
             if phase != .active { Task { await model.saveQueue() } }
