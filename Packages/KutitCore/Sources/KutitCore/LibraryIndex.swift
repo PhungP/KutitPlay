@@ -114,9 +114,9 @@ public struct LibraryIndex: Sendable {
             let single = performers.count == 1 ? members[0].track.metadata.artist : nil
             let artist = album.isEmpty ? nil : tagged ?? single
             let id = album.isEmpty ? ["", ""] : [album, artist.map(key) ?? "folder:" + folderKey[1]]
-            var entry = merged[id] ?? (artist, !album.isEmpty && tagged == nil && performers.count > 1, [])
-            entry.tracks += members
-            merged[id] = entry
+            // Appended in place: taking the entry out would copy its whole list every time.
+            merged[id, default: (artist, !album.isEmpty && tagged == nil && performers.count > 1, [])]
+                .tracks += members
         }
 
         return merged.map { id, entry in
@@ -144,9 +144,8 @@ public struct LibraryIndex: Sendable {
             var seen: Set<String> = []
             for name in names(track) where seen.insert(key(name)).inserted {
                 let id = key(name)
-                var group = groups[id] ?? (id.isEmpty ? nil : name, [])
-                group.tracks.append(track)
-                groups[id] = group
+                // Appended in place: thousands of untagged tracks share one group.
+                groups[id, default: (id.isEmpty ? nil : name, [])].tracks.append(track)
             }
         }
         return groups.map { TrackGroup(id: $0.key, name: $0.value.name, tracks: $0.value.tracks) }
